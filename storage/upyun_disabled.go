@@ -4,6 +4,7 @@ package storage
 
 import (
 	"context"
+	"io"
 	"mime/multipart"
 )
 
@@ -26,6 +27,10 @@ func (disk *UpYunDisk) Put(context.Context, string, []byte) error {
 }
 
 func (disk *UpYunDisk) SaveUpload(context.Context, *multipart.FileHeader, SaveOptions) (*ObjectInfo, error) {
+	return nil, ErrUnsupported
+}
+
+func (disk *UpYunDisk) SaveStream(context.Context, io.Reader, string, SaveOptions) (*ObjectInfo, error) {
 	return nil, ErrUnsupported
 }
 

@@ -2,6 +2,8 @@ package kdaysuc
 
 import (
 	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -124,6 +126,10 @@ func TestClientSessionAccessTokenAndUserInfo(t *testing.T) {
 			if req.Header.Get("X-TOKEN") != "session-token" {
 				t.Fatalf("X-TOKEN = %q, want session-token", req.Header.Get("X-TOKEN"))
 			}
+			expectedSign := sha1.Sum([]byte("secret" + "1700000000"))
+			if req.Header.Get("X-SIGN") != hex.EncodeToString(expectedSign[:]) {
+				t.Fatalf("GET X-SIGN = %q, want empty-body signature", req.Header.Get("X-SIGN"))
+			}
 			return jsonResponse(`{"code":0,"data":{"avatar_url":"https://avatar.example.test/1.jpg","display_name":"Display User","email":"display@example.test","open_id":"openid-1","union_id":"unionid-1","user_password":"hashed-password","user_salt":"salt"}}`), nil
 		default:
 			t.Fatalf("unexpected path: %s", req.URL.Path)
@@ -145,6 +151,44 @@ func TestClientSessionAccessTokenAndUserInfo(t *testing.T) {
 	}
 	if userInfo.StableOpenID() != "unionid-1" || userInfo.Nick != "Display User" || userInfo.Avatar != "https://avatar.example.test/1.jpg" || userInfo.Password != "hashed-password" || userInfo.Salt != "salt" {
 		t.Fatalf("unexpected user info: %#v", userInfo)
+	}
+}
+
+func TestClientCrossAuthorize(t *testing.T) {
+	client := New(Config{
+		APIHost: "https://uc.example.test",
+		APIKey:  "target-key",
+		Secret:  "secret",
+		Timeout: time.Second,
+	})
+	client.now = func() time.Time { return time.Unix(1700000000, 0) }
+	client.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/api/v1/oauth/cross-authorize" {
+			t.Fatalf("path = %s, want cross-authorize", req.URL.Path)
+		}
+		if req.Header.Get("X-API-KEY") != "target-key" {
+			t.Fatalf("X-API-KEY = %q, want target-key", req.Header.Get("X-API-KEY"))
+		}
+		var body struct {
+			FromAPIKey string `json:"from_api_key"`
+			FromToken  string `json:"from_token"`
+			ExpireIn   int    `json:"expire_in"`
+		}
+		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+			t.Fatalf("decode body: %v", err)
+		}
+		if body.FromAPIKey != "source-key" || body.FromToken != "source-token" || body.ExpireIn != 7200 {
+			t.Fatalf("body = %#v", body)
+		}
+		return jsonResponse(`{"code":0,"data":{"access_token":"target-token","token_type":"Bearer","expires_in":7200,"open_id":"op1","union_id":"un1"}}`), nil
+	})}
+
+	result, err := client.CrossAuthorize(context.Background(), "source-key", "source-token", 7200)
+	if err != nil {
+		t.Fatalf("cross authorize: %v", err)
+	}
+	if result.AccessToken != "target-token" || result.ExpiresIn != 7200 || result.UnionID != "un1" {
+		t.Fatalf("result = %#v", result)
 	}
 }
 

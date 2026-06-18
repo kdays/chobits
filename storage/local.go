@@ -8,11 +8,8 @@ import (
 	"errors"
 	"io"
 	"mime/multipart"
-	"net/http"
 	"os"
-	"path"
 	"path/filepath"
-	"time"
 )
 
 type LocalDisk struct {
@@ -86,60 +83,30 @@ func (disk *LocalDisk) SaveUpload(ctx context.Context, fileHeader *multipart.Fil
 	}
 	defer source.Close()
 
-	limited := io.Reader(source)
-	if maxBytes > 0 {
-		limited = io.LimitReader(source, maxBytes+1)
-	}
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, err
-	}
-	if maxBytes > 0 && int64(len(data)) > maxBytes {
-		return nil, ErrTooLarge
-	}
-
 	contentType := fileHeader.Header.Get("Content-Type")
 	if options.OriginalName == "" {
 		options.OriginalName = fileHeader.Filename
 	}
-	return disk.SaveBytes(ctx, data, contentType, options)
+	return disk.SaveStream(ctx, source, contentType, options)
 }
 
 func (disk *LocalDisk) SaveBytes(ctx context.Context, data []byte, contentType string, options SaveOptions) (*ObjectInfo, error) {
+	return disk.SaveStream(ctx, bytes.NewReader(data), contentType, options)
+}
+
+func (disk *LocalDisk) SaveStream(ctx context.Context, reader io.Reader, contentType string, options SaveOptions) (*ObjectInfo, error) {
 	ctx = ensureContext(ctx)
+	if reader == nil {
+		return nil, ErrInvalidPath
+	}
 	maxBytes := options.MaxBytes
 	if maxBytes <= 0 {
 		maxBytes = disk.maxUploadSize
 	}
-	if maxBytes > 0 && int64(len(data)) > maxBytes {
-		return nil, ErrTooLarge
-	}
 
-	now := options.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	objectPath := options.Filename
-	var err error
-	if objectPath == "" {
-		originalName := options.OriginalName
-		if originalName == "" {
-			originalName = options.Filename
-		}
-		objectPath, err = makeObjectPath(now, options.UID, originalName)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if options.Dir != "" {
-		objectPath = path.Join(options.Dir, objectPath)
-	}
-	objectPath, err = cleanObjectPath(objectPath)
+	objectPath, err := resolveObjectPath(options)
 	if err != nil {
 		return nil, err
-	}
-	if contentType == "" {
-		contentType = http.DetectContentType(data[:min(len(data), 512)])
 	}
 
 	targetPath := filepath.Join(disk.rootDir, filepath.FromSlash(objectPath))
@@ -160,10 +127,25 @@ func (disk *LocalDisk) SaveBytes(ctx context.Context, data []byte, contentType s
 	}
 	defer target.Close()
 
+	stream, contentType, _, err := readerWithSniffedContentType(reader, contentType)
+	if err != nil {
+		_ = os.Remove(targetPath)
+		return nil, err
+	}
+	if maxBytes > 0 {
+		stream = io.LimitReader(stream, maxBytes+1)
+	}
+
 	hasher := sha256.New()
 	writer := io.MultiWriter(target, hasher)
-	if _, err := io.Copy(writer, bytes.NewReader(data)); err != nil {
+	size, err := io.Copy(writer, stream)
+	if err != nil {
+		_ = os.Remove(targetPath)
 		return nil, err
+	}
+	if maxBytes > 0 && size > maxBytes {
+		_ = os.Remove(targetPath)
+		return nil, ErrTooLarge
 	}
 
 	select {
@@ -176,7 +158,7 @@ func (disk *LocalDisk) SaveBytes(ctx context.Context, data []byte, contentType s
 	return &ObjectInfo{
 		Path:        objectPath,
 		URL:         disk.URL(objectPath),
-		Size:        int64(len(data)),
+		Size:        size,
 		Checksum:    hex.EncodeToString(hasher.Sum(nil)),
 		ContentType: contentType,
 	}, nil

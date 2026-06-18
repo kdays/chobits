@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
+	"io"
 	"mime/multipart"
 	"strings"
 	"time"
@@ -51,6 +52,7 @@ type Storage interface {
 	Get(ctx context.Context, path string) ([]byte, error)
 	Put(ctx context.Context, path string, data []byte) error
 	SaveUpload(ctx context.Context, file *multipart.FileHeader, options SaveOptions) (*ObjectInfo, error)
+	SaveStream(ctx context.Context, reader io.Reader, contentType string, options SaveOptions) (*ObjectInfo, error)
 	SaveBytes(ctx context.Context, data []byte, contentType string, options SaveOptions) (*ObjectInfo, error)
 	Delete(ctx context.Context, path string) error
 	Exists(ctx context.Context, path string) (bool, error)
@@ -164,6 +166,26 @@ func (manager *Manager) SaveUpload(ctx context.Context, file *multipart.FileHead
 		return nil, ErrDiskNotFound
 	}
 	info, err := disk.SaveUpload(ctx, file, options)
+	if err != nil {
+		return nil, err
+	}
+	info.Disk = diskName
+	return info, nil
+}
+
+func (manager *Manager) SaveStream(ctx context.Context, reader io.Reader, contentType string, options SaveOptions) (*ObjectInfo, error) {
+	if manager == nil {
+		return nil, ErrDiskNotFound
+	}
+	diskName := options.Disk
+	if diskName == "" {
+		diskName = manager.defaultDisk
+	}
+	disk := manager.Disk(diskName)
+	if disk == nil {
+		return nil, ErrDiskNotFound
+	}
+	info, err := disk.SaveStream(ctx, reader, contentType, options)
 	if err != nil {
 		return nil, err
 	}

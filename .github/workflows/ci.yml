@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            tags: ""
+          - name: sqlite
+            tags: sqlite
+          - name: upyun
+            tags: upyun
+          - name: sqlite-upyun
+            tags: "sqlite upyun"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Go test (${{ matrix.name }})
+        env:
+          GO_TAGS: ${{ matrix.tags }}
+        run: go test ${GO_TAGS:+-tags "$GO_TAGS"} ./...
+
+  template:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Basic template integration
+        run: bash scripts/test-basic-template.sh

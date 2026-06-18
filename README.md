@@ -17,6 +17,8 @@ code stays inside each service.
 - `cache`: multi-store cache manager with memory, Redis, and database drivers.
 - `redis`: compatibility Redis client opener; prefer `cache` for cache use cases.
 - `storage`: local/upyun/external multi-disk storage manager.
+- `security`: HMAC request signing, nonce replay protection, CSRF, constant-time
+  compare, and request body limit helpers.
 - `token`: optional default login/access token service backed by `cache`.
 - `response`: `{code,msg,data}` JSON envelope and pagination helpers.
 - `migration`: `golang-migrate` helpers for MySQL/SQLite and file or embedded migrations.
@@ -43,6 +45,12 @@ scripts for take and increment-and-expire steps. Database-backed cache stores
 receive a resolver from the app bootstrap layer, usually backed by
 `database.Manager.DB`, so `cache` does not import `database` and package cycles
 stay out of the scaffold.
+
+The storage package exposes both `SaveUpload` and `SaveStream`. Prefer
+`SaveStream` when a handler already has an `io.Reader` or when files may be
+large enough that buffering the entire object in memory is undesirable. Apps can
+mount local public assets with `storage.MountPublic(mux, "/uploads/", manager)`
+instead of hardcoding URL prefixes to filesystem directories.
 
 Configuration is YAML-first. `.env` is not a second config format; it is loaded
 as environment variables before YAML values are finalized. By default Chobits

@@ -3,6 +3,8 @@ package storage
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,6 +102,43 @@ func TestLocalDiskRejectsInvalidPathAndTooLarge(t *testing.T) {
 	}
 }
 
+func TestManagerSaveStream(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	manager := NewManager(Config{
+		DefaultDisk:   "media",
+		MaxUploadSize: 5,
+		Disks: map[string]DiskConfig{
+			"media": {RootDir: root},
+		},
+	})
+
+	info, err := manager.SaveStream(ctx, strings.NewReader("hello"), "", SaveOptions{Filename: "hello.txt"})
+	if err != nil {
+		t.Fatalf("save stream: %v", err)
+	}
+	if info.Size != 5 {
+		t.Fatalf("size = %d, want 5", info.Size)
+	}
+	if info.ContentType == "" {
+		t.Fatalf("content type should be sniffed")
+	}
+	data, err := os.ReadFile(filepath.Join(root, "hello.txt"))
+	if err != nil {
+		t.Fatalf("read saved stream: %v", err)
+	}
+	if string(data) != "hello" {
+		t.Fatalf("data = %q, want hello", data)
+	}
+
+	if _, err := manager.SaveStream(ctx, strings.NewReader("toolong"), "", SaveOptions{Filename: "too.txt"}); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized stream error = %v, want ErrTooLarge", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "too.txt")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("oversized target should be removed, stat err = %v", err)
+	}
+}
+
 func TestManagerOpenPublicPathUsesDiskPrefix(t *testing.T) {
 	avatarRoot := t.TempDir()
 	manager := NewManager(Config{
@@ -116,6 +155,38 @@ func TestManagerOpenPublicPathUsesDiskPrefix(t *testing.T) {
 	}
 	if want := filepath.Join(avatarRoot, "202605", "u.png"); got != want {
 		t.Fatalf("path = %q, want %q", got, want)
+	}
+}
+
+func TestPublicHandlerServesDiskQualifiedPath(t *testing.T) {
+	root := t.TempDir()
+	manager := NewManager(Config{
+		DefaultDisk: DiskAttachment,
+		Disks: map[string]DiskConfig{
+			DiskAvatar: {RootDir: root},
+		},
+	})
+	if err := os.MkdirAll(filepath.Join(root, "202605"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "202605", "u.txt"), []byte("avatar"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	mux := http.NewServeMux()
+	MountPublic(mux, "/uploads/", manager)
+	req := httptest.NewRequest(http.MethodGet, "/uploads/avatar/202605/u.txt", nil)
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, req)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if recorder.Body.String() != "avatar" {
+		t.Fatalf("body = %q, want avatar", recorder.Body.String())
+	}
+	if got := recorder.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("nosniff header = %q, want nosniff", got)
 	}
 }
 

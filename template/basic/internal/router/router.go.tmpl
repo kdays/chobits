@@ -6,6 +6,7 @@ import (
 
 	"github.com/kdays/chobits/di"
 	"github.com/kdays/chobits/response"
+	"github.com/kdays/chobits/storage"
 
 	"{{MODULE}}/internal/config"
 )
@@ -15,6 +16,7 @@ func New(components *di.Container) http.Handler {
 	logger := di.MustResolve[*slog.Logger](components)
 
 	mux := http.NewServeMux()
+	storage.MountPublic(mux, "/uploads/", di.MustResolve[*storage.Manager](components))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		logger.Debug("health check", slog.String("app", cfg.App.Name))
 		response.OK(w, map[string]string{"status": "ok"})

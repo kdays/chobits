@@ -9,11 +9,7 @@ import (
 	"encoding/hex"
 	"io"
 	"mime/multipart"
-	"net/http"
-	"path"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/upyun/go-sdk/v3/upyun"
 )
@@ -87,60 +83,30 @@ func (disk *UpYunDisk) SaveUpload(ctx context.Context, fileHeader *multipart.Fil
 	}
 	defer source.Close()
 
-	limited := io.Reader(source)
-	if maxBytes > 0 {
-		limited = io.LimitReader(source, maxBytes+1)
-	}
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil, err
-	}
-	if maxBytes > 0 && int64(len(data)) > maxBytes {
-		return nil, ErrTooLarge
-	}
-
 	contentType := fileHeader.Header.Get("Content-Type")
 	if options.OriginalName == "" {
 		options.OriginalName = fileHeader.Filename
 	}
-	return disk.SaveBytes(ctx, data, contentType, options)
+	return disk.SaveStream(ctx, source, contentType, options)
 }
 
 func (disk *UpYunDisk) SaveBytes(ctx context.Context, data []byte, contentType string, options SaveOptions) (*ObjectInfo, error) {
+	return disk.SaveStream(ctx, bytes.NewReader(data), contentType, options)
+}
+
+func (disk *UpYunDisk) SaveStream(ctx context.Context, reader io.Reader, contentType string, options SaveOptions) (*ObjectInfo, error) {
 	ctx = ensureContext(ctx)
+	if reader == nil {
+		return nil, ErrInvalidPath
+	}
 	maxBytes := options.MaxBytes
 	if maxBytes <= 0 {
 		maxBytes = disk.maxUploadSize
 	}
-	if maxBytes > 0 && int64(len(data)) > maxBytes {
-		return nil, ErrTooLarge
-	}
 
-	now := options.Now
-	if now.IsZero() {
-		now = time.Now()
-	}
-	objectPath := options.Filename
-	var err error
-	if objectPath == "" {
-		originalName := options.OriginalName
-		if originalName == "" {
-			originalName = options.Filename
-		}
-		objectPath, err = makeObjectPath(now, options.UID, originalName)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if options.Dir != "" {
-		objectPath = path.Join(options.Dir, objectPath)
-	}
-	objectPath, err = cleanObjectPath(objectPath)
+	objectPath, err := resolveObjectPath(options)
 	if err != nil {
 		return nil, err
-	}
-	if contentType == "" {
-		contentType = http.DetectContentType(data[:min(len(data), 512)])
 	}
 
 	select {
@@ -149,17 +115,30 @@ func (disk *UpYunDisk) SaveBytes(ctx context.Context, data []byte, contentType s
 	default:
 	}
 
-	checksum := sha256.Sum256(data)
-	headers := map[string]string{
-		"Content-Length": strconv.Itoa(len(data)),
-		"Content-Type":   contentType,
+	stream, contentType, prefixSize, err := readerWithSniffedContentType(reader, contentType)
+	if err != nil {
+		return nil, err
 	}
+	if maxBytes > 0 && prefixSize > maxBytes {
+		return nil, ErrTooLarge
+	}
+	if maxBytes > 0 {
+		stream = io.LimitReader(stream, maxBytes+1)
+	}
+
+	hasher := sha256.New()
+	counter := &countingReader{reader: io.TeeReader(stream, hasher)}
+	headers := map[string]string{"Content-Type": contentType}
 	if err := disk.client.Put(&upyun.PutObjectConfig{
 		Path:    "/" + strings.TrimPrefix(objectPath, "/"),
-		Reader:  bytes.NewReader(data),
+		Reader:  counter,
 		Headers: headers,
 	}); err != nil {
 		return nil, err
+	}
+	if maxBytes > 0 && counter.n > maxBytes {
+		_ = disk.Delete(context.Background(), objectPath)
+		return nil, ErrTooLarge
 	}
 
 	select {
@@ -172,8 +151,8 @@ func (disk *UpYunDisk) SaveBytes(ctx context.Context, data []byte, contentType s
 	return &ObjectInfo{
 		Path:        objectPath,
 		URL:         disk.URL(objectPath),
-		Size:        int64(len(data)),
-		Checksum:    hex.EncodeToString(checksum[:]),
+		Size:        counter.n,
+		Checksum:    hex.EncodeToString(hasher.Sum(nil)),
 		ContentType: contentType,
 	}, nil
 }

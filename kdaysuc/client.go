@@ -61,6 +61,14 @@ type LoginResponse struct {
 	AccessToken string `json:"access_token"`
 }
 
+type CrossAuthorizeResponse struct {
+	AccessToken string `json:"access_token"`
+	TokenType   string `json:"token_type"`
+	ExpiresIn   int    `json:"expires_in"`
+	OpenID      string `json:"open_id"`
+	UnionID     string `json:"union_id"`
+}
+
 type Client struct {
 	cfg        Config
 	httpClient *http.Client
@@ -119,6 +127,36 @@ func (client *Client) GetAccessToken(accessCode string, expireIn ...int) (string
 	return client.SessionAccessToken(context.Background(), accessCode, exp)
 }
 
+func (client *Client) CrossAuthorize(ctx context.Context, fromAPIKey, fromToken string, expireIn int) (*CrossAuthorizeResponse, error) {
+	if expireIn <= 0 {
+		expireIn = 3600
+	}
+	var payload CrossAuthorizeResponse
+	if err := client.Call(ctx, http.MethodPost, "/oauth/cross-authorize", map[string]any{
+		"from_api_key": fromAPIKey,
+		"from_token":   fromToken,
+		"expire_in":    expireIn,
+	}, "", &payload); err != nil {
+		return nil, err
+	}
+	if payload.AccessToken == "" {
+		return nil, fmt.Errorf("kdays uc /oauth/cross-authorize missing access_token")
+	}
+	return &payload, nil
+}
+
+func (client *Client) GetCrossAuthorizedToken(fromAPIKey, fromToken string, expireIn ...int) (string, error) {
+	exp := 3600
+	if len(expireIn) > 0 {
+		exp = expireIn[0]
+	}
+	result, err := client.CrossAuthorize(context.Background(), fromAPIKey, fromToken, exp)
+	if err != nil {
+		return "", err
+	}
+	return result.AccessToken, nil
+}
+
 func (client *Client) UserInfo(ctx context.Context, accessToken string) (UserInfo, error) {
 	var payload UserInfo
 	if err := client.Call(ctx, http.MethodGet, "/oauth/me", nil, accessToken, &payload); err != nil {
@@ -164,7 +202,7 @@ func (client *Client) Call(ctx context.Context, method string, action string, pa
 		return ErrUnavailable
 	}
 
-	bodyText := "[]"
+	bodyText := ""
 	if payload != nil {
 		body, err := json.Marshal(payload)
 		if err != nil {

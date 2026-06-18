@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -33,6 +34,11 @@ type Options struct {
 	Signals         []os.Signal
 	Backgrounds     []any
 	Closers         []Closer
+	// Listener, when non-nil, is served directly via srv.Serve instead of
+	// srv.ListenAndServe. It lets callers supply a pre-bound or inherited
+	// socket (e.g. for zero-downtime restart). srv.Addr is still used for
+	// logging only.
+	Listener net.Listener
 }
 
 func RunHTTP(ctx context.Context, srv *http.Server, options Options) error {
@@ -78,7 +84,11 @@ func RunHTTP(ctx context.Context, srv *http.Server, options Options) error {
 	errCh := make(chan error, 1)
 	go func() {
 		logger.Info("http server starting", slog.String("addr", srv.Addr))
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		serve := srv.ListenAndServe
+		if options.Listener != nil {
+			serve = func() error { return srv.Serve(options.Listener) }
+		}
+		if err := serve(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 			return
 		}
