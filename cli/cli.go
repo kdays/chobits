@@ -18,10 +18,11 @@ import (
 )
 
 type Context struct {
-	ConfigPath string
-	Stdout     io.Writer
-	Stderr     io.Writer
-	Logger     *slog.Logger
+	ConfigPath      string
+	Stdout          io.Writer
+	Stderr          io.Writer
+	Logger          *slog.Logger
+	SkipAutoMigrate bool
 }
 
 type ServerFunc func(context.Context, *Context) (*http.Server, app.Options, error)
@@ -39,8 +40,11 @@ type Options struct {
 	VersionText       func() string
 	Server            ServerFunc
 	Migrate           MigrateFunc
-	Commands          []*cobra.Command
-	Configure         func(*cobra.Command, *Context)
+	// AutoMigrate runs migrate up before starting the server. Dirty migration
+	// state and version read failures still interrupt startup.
+	AutoMigrate bool
+	Commands    []*cobra.Command
+	Configure   func(*cobra.Command, *Context)
 }
 
 func Execute(ctx context.Context, options Options) error {
@@ -89,7 +93,7 @@ func NewRoot(ctx context.Context, options Options) (*cobra.Command, *Context) {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServer(ctx, c, options.Server)
+			return runServer(ctx, c, options.Server, options.Migrate, options.AutoMigrate)
 		},
 	}
 	root.SetOut(options.Stdout)
@@ -102,8 +106,11 @@ func NewRoot(ctx context.Context, options Options) (*cobra.Command, *Context) {
 		root.SetArgs(options.Args)
 	}
 	root.PersistentFlags().StringVarP(&c.ConfigPath, "config", "c", options.DefaultConfigPath, "config file path")
+	if options.AutoMigrate && options.Migrate != nil {
+		root.PersistentFlags().BoolVar(&c.SkipAutoMigrate, "skip-auto-migrate", false, "skip automatic migrate up on server startup")
+	}
 
-	root.AddCommand(serverCommand(ctx, c, options.Server))
+	root.AddCommand(serverCommand(ctx, c, options.Server, options.Migrate, options.AutoMigrate))
 	if options.Migrate != nil {
 		root.AddCommand(migrateCommand(ctx, c, options.Migrate))
 	}
@@ -135,19 +142,24 @@ func Command(ctx context.Context, c *Context, use string, short string, run func
 	}
 }
 
-func serverCommand(ctx context.Context, c *Context, server ServerFunc) *cobra.Command {
+func serverCommand(ctx context.Context, c *Context, server ServerFunc, migrator MigrateFunc, autoMigrate bool) *cobra.Command {
 	return &cobra.Command{
 		Use:   "server",
 		Short: "start HTTP server",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runServer(ctx, c, server)
+			return runServer(ctx, c, server, migrator, autoMigrate)
 		},
 	}
 }
 
-func runServer(ctx context.Context, c *Context, server ServerFunc) error {
+func runServer(ctx context.Context, c *Context, server ServerFunc, migrator MigrateFunc, autoMigrate bool) error {
 	if server == nil {
 		return fmt.Errorf("server command is not configured")
+	}
+	if autoMigrate && migrator != nil {
+		if err := EnsureMigrated(ctx, c, migrator); err != nil {
+			return err
+		}
 	}
 	srv, runOptions, err := server(ctx, c)
 	if err != nil {
@@ -262,6 +274,61 @@ func migrateUp(ctx context.Context, c *Context, factory MigrateFunc) error {
 	}
 	defer closeMigrate(m)
 	return migration.Up(m)
+}
+
+// EnsureMigrated verifies the database migration state and applies pending
+// migrations unless c.SkipAutoMigrate is true. Dirty migration state and real
+// version read failures always return an error.
+func EnsureMigrated(ctx context.Context, c *Context, factory MigrateFunc) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if c == nil {
+		c = &Context{Logger: slog.Default()}
+	} else if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
+	if factory == nil {
+		return fmt.Errorf("migration command is not configured")
+	}
+
+	m, err := factory(ctx, c)
+	if err != nil {
+		return fmt.Errorf("build migrator: %w", err)
+	}
+	defer closeMigrate(m)
+
+	version, dirty, err := migration.Version(m)
+	switch {
+	case errors.Is(err, migrate.ErrNilVersion):
+		if c.SkipAutoMigrate {
+			c.Logger.Warn("skip startup auto migration; database has no migrations")
+			return nil
+		}
+	case err != nil:
+		return fmt.Errorf("read database migration version: %w", err)
+	case dirty:
+		return fmt.Errorf("database migration is dirty at version %d; fix it before startup", version)
+	default:
+		if c.SkipAutoMigrate {
+			c.Logger.Warn("skip startup auto migration", slog.Uint64("version", uint64(version)))
+			return nil
+		}
+	}
+
+	c.Logger.Info("running startup database migrations")
+	if err := migration.Up(m); err != nil {
+		return fmt.Errorf("startup auto migration failed: %w", err)
+	}
+	version, dirty, err = migration.Version(m)
+	if err != nil {
+		return fmt.Errorf("read database migration version after auto migration: %w", err)
+	}
+	if dirty {
+		return fmt.Errorf("database migration is dirty at version %d after auto migration", version)
+	}
+	c.Logger.Info("database migrations ready", slog.Uint64("version", uint64(version)))
+	return nil
 }
 
 func closeMigrate(m *migrate.Migrate) {
