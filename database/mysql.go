@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
@@ -15,6 +16,10 @@ func OpenMySQL(ctx context.Context, cfg config.MySQL) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
+	// go-sql-driver prepares, executes, and closes on every query. Short
+	// polls then flood COM_STMT_PREPARE. interpolateParams uses COM_QUERY
+	// instead. JSON columns must be bound as UTF-8 strings, not []byte.
+	dsn = ensureInterpolateParams(dsn)
 
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {
@@ -45,4 +50,14 @@ func OpenMySQL(ctx context.Context, cfg config.MySQL) (*sql.DB, error) {
 		return nil, fmt.Errorf("ping mysql: %w", err)
 	}
 	return db, nil
+}
+
+func ensureInterpolateParams(dsn string) string {
+	if strings.Contains(strings.ToLower(dsn), "interpolateparams=") {
+		return dsn
+	}
+	if strings.Contains(dsn, "?") {
+		return dsn + "&interpolateParams=true"
+	}
+	return dsn + "?interpolateParams=true"
 }
