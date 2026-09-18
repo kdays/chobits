@@ -136,6 +136,41 @@ func (service *Service) Revoke(ctx context.Context, raw string) error {
 	return service.store.Delete(ctx, service.key(raw))
 }
 
+// Replace overwrites claims for an existing token string without issuing a new
+// value. Used for account-switch (PHP TokenService::accountReset).
+func (service *Service) Replace(ctx context.Context, raw string, claims Claims) error {
+	ctx = ensureContext(ctx)
+	if strings.TrimSpace(raw) == "" || strings.TrimSpace(claims.Subject) == "" {
+		return ErrInvalid
+	}
+	existing, err := service.Find(ctx, raw)
+	if err != nil {
+		return err
+	}
+	if claims.IssuedAt == 0 {
+		claims.IssuedAt = existing.IssuedAt
+	}
+	if claims.Expires == 0 {
+		claims.Expires = existing.Expires
+	}
+	if claims.Kind == "" {
+		claims.Kind = existing.Kind
+	}
+	if len(claims.Scopes) == 0 {
+		claims.Scopes = existing.Scopes
+	}
+	now := service.now()
+	ttl := time.Unix(claims.Expires, 0).Sub(now)
+	if ttl <= 0 {
+		return ErrExpired
+	}
+	data, err := json.Marshal(claims)
+	if err != nil {
+		return err
+	}
+	return service.store.Set(ctx, service.key(raw), data, ttl)
+}
+
 func (service *Service) Close() error {
 	return nil
 }

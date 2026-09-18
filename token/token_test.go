@@ -52,6 +52,37 @@ func TestServiceIssueFindAndRevoke(t *testing.T) {
 	}
 }
 
+func TestServiceReplaceKeepsRawToken(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
+	service := New(cache.NewMemory(), WithPrefix("test_"), WithTTL(time.Hour))
+	service.now = func() time.Time { return now }
+
+	issued, err := service.Issue(ctx, Claims{
+		Subject: "1",
+		Meta:    map[string]string{"secret": "a", "from_app_key": "bbs-web"},
+	})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	if err := service.Replace(ctx, issued.Value, Claims{
+		Subject: "2",
+		Meta:    map[string]string{"secret": "b", "from_app_key": "bbs-web"},
+	}); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	claims, err := service.Find(ctx, issued.Value)
+	if err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	if claims.Subject != "2" {
+		t.Fatalf("subject = %q", claims.Subject)
+	}
+	if claims.Meta["secret"] != "b" {
+		t.Fatalf("secret = %q", claims.Meta["secret"])
+	}
+}
+
 func TestServiceRejectsInvalidAndExpiredTokens(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 5, 4, 10, 0, 0, 0, time.UTC)
