@@ -22,7 +22,15 @@ func ApplyEnv(target any, prefix string) error {
 func applyEnvValue(value reflect.Value, prefix []string, path []string) error {
 	if value.Kind() == reflect.Pointer {
 		if value.IsNil() {
-			value.Set(reflect.New(value.Type().Elem()))
+			elem := value.Type().Elem()
+			// Leaf pointers (*bool, *string, …) stay nil unless an env var is set.
+			// Allocating a zero value would turn “unset” into false/"".
+			if elem.Kind() != reflect.Struct && elem.Kind() != reflect.Map {
+				if _, ok := os.LookupEnv(envName(prefix, path)); !ok {
+					return nil
+				}
+			}
+			value.Set(reflect.New(elem))
 		}
 		return applyEnvValue(value.Elem(), prefix, path)
 	}

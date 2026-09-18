@@ -216,9 +216,7 @@ func FindFile(explicit string, names []string, dirs []string) (string, error) {
 }
 
 func (cfg *Common) ApplyDefaults() {
-	if cfg.App.Env == "" {
-		cfg.App.Env = "dev"
-	}
+	cfg.App.Env = ResolveAppEnv(cfg.App.Env)
 	if cfg.Server.Addr == "" {
 		cfg.Server.Addr = ":8080"
 	}
@@ -375,6 +373,8 @@ func (cfg MySQL) DSNString() (string, error) {
 	params.Set("charset", charset)
 	params.Set("parseTime", "true")
 	params.Set("loc", "Local")
+	// Client-side placeholders avoid Prepare/Execute/Close on every statement.
+	params.Set("interpolateParams", "true")
 	return fmt.Sprintf("%s:%s@tcp(%s:%d)/%s?%s", cfg.User, cfg.Password, cfg.Host, port, name, params.Encode()), nil
 }
 
