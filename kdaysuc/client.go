@@ -13,9 +13,15 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/kdays/chobits/apppolicy"
 )
 
 var ErrUnavailable = errors.New("kdays uc service unavailable")
+
+// EventResourcePolicyUpdated is pushed to a first-party service's
+// notify_url after UC approves, rejects, or disables a resource grant.
+const EventResourcePolicyUpdated = "resource.policy.updated"
 
 type Authorizer interface {
 	SessionAccessToken(ctx context.Context, accessCode string, expireIn int) (string, error)
@@ -155,6 +161,26 @@ func (client *Client) GetCrossAuthorizedToken(fromAPIKey, fromToken string, expi
 		return "", err
 	}
 	return result.AccessToken, nil
+}
+
+func (client *Client) DisableResourceGrant(ctx context.Context, grantID uint64) error {
+	if grantID == 0 {
+		return fmt.Errorf("missing grant id")
+	}
+	return client.Call(ctx, http.MethodPost, fmt.Sprintf("/resource-policy/grants/%d/disable", grantID), map[string]any{}, "", nil)
+}
+
+func (client *Client) ResourcePolicySnapshot(ctx context.Context, service string) (*apppolicy.Snapshot, error) {
+	service = strings.TrimSpace(service)
+	if service == "" {
+		return nil, fmt.Errorf("missing resource service")
+	}
+	var snap apppolicy.Snapshot
+	if err := client.Call(ctx, http.MethodGet, "/resource-policy/snapshot?service="+url.QueryEscape(service), nil, "", &snap); err != nil {
+		return nil, err
+	}
+	snap.Index()
+	return &snap, nil
 }
 
 func (client *Client) UserInfo(ctx context.Context, accessToken string) (UserInfo, error) {
