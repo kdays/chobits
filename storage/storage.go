@@ -29,11 +29,12 @@ type Config struct {
 }
 
 type DiskConfig struct {
-	Backend       string       `yaml:"backend"`
-	RootDir       string       `yaml:"root_dir"`
-	PublicBaseURL string       `yaml:"public_base_url"`
-	UpYun         UpYunConfig  `yaml:"upyun"`
-	Local         LocalOptions `yaml:"local"`
+	Backend       string             `yaml:"backend"`
+	RootDir       string             `yaml:"root_dir"`
+	PublicBaseURL string             `yaml:"public_base_url"`
+	UpYun         UpYunConfig        `yaml:"upyun"`
+	Local         LocalOptions       `yaml:"local"`
+	MediaGateway  MediaGatewayConfig `yaml:"media_gateway"`
 }
 
 type LocalOptions struct {
@@ -107,6 +108,8 @@ func NewManager(cfg Config) *Manager {
 			disks[name] = NewUpYunDisk(diskCfg, cfg.MaxUploadSize)
 		case "external":
 			disks[name] = NewExternalDisk(diskCfg)
+		case "media-gateway", "mediagateway":
+			disks[name] = NewMediaGatewayDisk(diskCfg, cfg.MaxUploadSize)
 		default:
 			disks[name] = NewLocalDisk(diskCfg, cfg.MaxUploadSize)
 		}

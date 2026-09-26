@@ -61,6 +61,15 @@ storage:
       backend: local
       root_dir: ./data/uploads/attachment
       public_base_url: /uploads/attachment/
+    avatar:
+      backend: media-gateway
+      public_base_url: https://avatar.ikdays.com/
+      media_gateway:
+        api_host: http://127.0.0.1:4070
+        app_id: ""
+        secret: ""
+        library: avatar
+        timeout_seconds: 30
     external_avatar:
       backend: external
       public_base_url: https://avatar.example.test/

@@ -20,6 +20,8 @@ compiled by default.
 - `upyun`: enables the real UPYUN storage backend. Without this tag, UPYUN disk
   URL generation remains available, but read/write operations return
   `storage.ErrUnsupported`.
+- Media gateway storage (`backend: media-gateway`) is compiled into the default
+  binary. It only uses `net/http`; do not hide it behind a build tag.
 
 Apps using Gin should normally build with Gin's `nomsgpack` tag unless they
 explicitly need msgpack binding.

@@ -13,13 +13,16 @@ code stays inside each service.
 - `di`: lightweight component registry for routers, handlers, and lifecycle collection.
 - `logger`: `slog` setup with level and text/json formats.
 - `database`: MySQL and SQLite openers for `database/sql`.
-- `kdaysuc`: KDays internal user-center client.
+- `gormdb`: GORM openers on top of Chobits database config.
+- `kdaysuc`: KDays internal user-center client, including resource-policy snapshots.
+- `apppolicy`: first-party API-key snapshot, HMAC sign check, and path ACL.
 - `cache`: multi-store cache manager with memory, Redis, and database drivers.
 - `redis`: compatibility Redis client opener; prefer `cache` for cache use cases.
-- `storage`: local/upyun/external multi-disk storage manager.
+- `storage`: local/upyun/external/media-gateway multi-disk storage manager.
 - `security`: HMAC request signing, nonce replay protection, CSRF, constant-time
   compare, and request body limit helpers.
 - `token`: optional default login/access token service backed by `cache`.
+- `buildinfo`: version/commit/build-time helpers for `cli` `version`.
 - `response`: `{code,msg,data}` JSON envelope and pagination helpers.
 - `migration`: `golang-migrate` helpers for MySQL/SQLite and file or embedded migrations.
 
@@ -37,6 +40,9 @@ router or handler needs.
 The default CLI is cobra-based. `server` is the default command, `migrate`
 provides `up`, `down`, `steps`, `force`, and `version`, and applications can add
 debug/admin commands through `cli.Options.Commands` or `cli.Options.Configure`.
+Set `cli.Options.AutoMigrate` to run `migrate up` before the HTTP server starts;
+operators can skip that with `--skip-auto-migrate`. Pass `VersionText` (usually
+`buildinfo.Text`) to add a `version` command.
 
 The cache package supports named stores with `memory`, `redis`, and `database`
 drivers, one-time reads through `Take`, plus atomic counters through
@@ -50,7 +56,10 @@ The storage package exposes both `SaveUpload` and `SaveStream`. Prefer
 `SaveStream` when a handler already has an `io.Reader` or when files may be
 large enough that buffering the entire object in memory is undesirable. Apps can
 mount local public assets with `storage.MountPublic(mux, "/uploads/", manager)`
-instead of hardcoding URL prefixes to filesystem directories.
+instead of hardcoding URL prefixes to filesystem directories. The
+`media-gateway` backend talks to KDays media gateway (`POST /v1/objects/*`) with
+`Authorization: Bearer <app_id>:<secret>`; `URL(..., storage.WithSize("s"))`
+appends `!s` like UPYUN. `OpenPath` is unsupported for remote disks.
 
 Configuration is YAML-first. `.env` is not a second config format; it is loaded
 as environment variables before YAML values are finalized. By default Chobits
@@ -63,7 +72,7 @@ prefix with `config.WithEnvPrefix("NEXT")`.
 
 Chobits keeps optional heavy integrations out of default application binaries.
 The default build supports MySQL, memory/database cache, the lightweight Redis
-client, local storage, and external URL storage.
+client, local storage, media-gateway storage, and external URL storage.
 
 Use build tags only when the app needs the optional backend:
 
