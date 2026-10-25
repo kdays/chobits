@@ -332,6 +332,78 @@ func (disk *MediaGatewayDisk) URL(objectPath string, options ...URLOption) strin
 	return publicURL(disk.publicBaseURL, objectPath, options...)
 }
 
+// mediaGatewayPublicImageExts maps to image/* content types in the gateway;
+// libraries configure sign_images as optional, so the public host serves them
+// directly. Paths without an extension are directory prefixes (e.g. the
+// emotion baseDir), not objects, and never go through get-url.
+var mediaGatewayPublicImageExts = map[string]bool{
+	"jpg":  true,
+	"jpeg": true,
+	"png":  true,
+	"gif":  true,
+	"webp": true,
+}
+
+// mediaGatewayNeedsSignedURL reports whether the key must be fetched through
+// POST /v1/objects/get-url (sign_files=required).
+func mediaGatewayNeedsSignedURL(key string) bool {
+	ext := strings.ToLower(strings.TrimPrefix(path.Ext(key), "."))
+	if ext == "" || mediaGatewayPublicImageExts[ext] {
+		return false
+	}
+	return true
+}
+
+type mediaGatewayURLPayload struct {
+	Library string `json:"library"`
+	Key     string `json:"key"`
+	Via     string `json:"via"`
+	Suffix  string `json:"suffix,omitempty"`
+	SignTTL int    `json:"sign_ttl,omitempty"`
+}
+
+// SignedURL returns the public host URL for images and directory prefixes,
+// and a gateway-signed URL for other file extensions. Forwards the thumbnail
+// suffix and optional signature TTL; fails closed on signing errors
+// (PHP MediaGatewayStorageHandler 298bfc8 parity).
+func (disk *MediaGatewayDisk) SignedURL(ctx context.Context, objectPath string, options ...URLOption) (string, error) {
+	cleaned, err := cleanObjectPath(objectPath)
+	if err != nil {
+		return "", err
+	}
+	if !mediaGatewayNeedsSignedURL(cleaned) {
+		return publicURL(disk.publicBaseURL, cleaned, options...), nil
+	}
+	opts := URLOptions{}
+	for _, option := range options {
+		option(&opts)
+	}
+	resp, err := disk.postJSON(ctx, "/v1/objects/get-url", mediaGatewayURLPayload{
+		Library: disk.library,
+		Key:     cleaned,
+		Via:     "gateway",
+		Suffix:  opts.Size,
+		SignTTL: opts.SignTTL,
+	})
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 400 {
+		return "", disk.readError(resp)
+	}
+	var body struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, mediaGatewayMaxErrorBytes)).Decode(&body); err != nil {
+		return "", fmt.Errorf("media-gateway: decode get-url response: %w", err)
+	}
+	if strings.TrimSpace(body.URL) == "" {
+		return "", fmt.Errorf("media-gateway: get-url: empty url")
+	}
+	return body.URL, nil
+}
+
 func (disk *MediaGatewayDisk) OpenPath(string) (string, error) {
 	return "", ErrUnsupported
 }

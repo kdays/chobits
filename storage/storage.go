@@ -90,6 +90,9 @@ type ObjectInfo struct {
 
 type URLOptions struct {
 	Size string
+	// SignTTL is the requested signature lifetime in seconds for disks that
+	// sign URLs remotely (media gateway). Zero means the library default.
+	SignTTL int
 }
 
 type URLOption func(*URLOptions)
@@ -98,6 +101,32 @@ func WithSize(size string) URLOption {
 	return func(options *URLOptions) {
 		options.Size = size
 	}
+}
+
+func WithSignTTL(ttlSeconds int) URLOption {
+	return func(options *URLOptions) {
+		options.SignTTL = ttlSeconds
+	}
+}
+
+// signedURLDisk is implemented by disks whose non-public objects require a
+// remote signing call (media gateway get-url).
+type signedURLDisk interface {
+	SignedURL(ctx context.Context, objectPath string, options ...URLOption) (string, error)
+}
+
+// SignedURL resolves an object URL, requesting a gateway signature when the
+// disk requires one. Disks without remote signing fall back to URL.
+// Fails closed on signing errors (PHP 298bfc8 parity).
+func (manager *Manager) SignedURL(ctx context.Context, diskName string, objectPath string, options ...URLOption) (string, error) {
+	disk := manager.Disk(diskName)
+	if disk == nil {
+		return "", ErrDiskNotFound
+	}
+	if signer, ok := disk.(signedURLDisk); ok {
+		return signer.SignedURL(ctx, objectPath, options...)
+	}
+	return disk.URL(objectPath, options...), nil
 }
 
 func NewManager(cfg Config) *Manager {

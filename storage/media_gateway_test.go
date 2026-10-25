@@ -347,3 +347,120 @@ func TestMaxBytesWriterAllowsExactLimit(t *testing.T) {
 		t.Fatalf("buf = %q, want hello", buf.String())
 	}
 }
+
+func TestMediaGatewaySignedURL(t *testing.T) {
+	var getURLPayload map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/objects/get-url" {
+			http.NotFound(w, r)
+			return
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer app-1:s3cret" {
+			t.Errorf("authorization = %q", got)
+		}
+		payload := map[string]any{}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		getURLPayload = payload
+		writeMediaGatewayTestJSON(w, http.StatusOK, map[string]any{
+			"url": "https://gw.example.com/bbs-attach/a/b.zip?expired=1&sk=xyz",
+		})
+	}))
+	defer server.Close()
+
+	disk := NewMediaGatewayDisk(DiskConfig{
+		Backend:       "media_gateway",
+		PublicBaseURL: "https://nico.example.com/",
+		MediaGateway: MediaGatewayConfig{
+			APIHost: server.URL,
+			AppID:   "app-1",
+			Secret:  "s3cret",
+			Library: "bbs-attach",
+		},
+	}, 1<<20)
+	ctx := context.Background()
+
+	// 图片扩展名与目录前缀走公开域名，不请求签名。
+	for _, key := range []string{"2026/a.png", "2026/b.JPG", "2026/c.webp", "emotion"} {
+		url := disk.URL(key)
+		got, err := disk.SignedURL(ctx, key)
+		if err != nil {
+			t.Fatalf("%s: %v", key, err)
+		}
+		if got != url || !strings.HasPrefix(got, "https://nico.example.com/") {
+			t.Fatalf("%s: signed = %q, public = %q", key, got, url)
+		}
+	}
+	if getURLPayload != nil {
+		t.Fatal("image paths must not call get-url")
+	}
+
+	// 非图片扩展名请求网关签名，转发 suffix 与 sign_ttl。
+	got, err := disk.SignedURL(ctx, "2026/report.zip", WithSize("t"), WithSignTTL(600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "https://gw.example.com/bbs-attach/a/b.zip?expired=1&sk=xyz" {
+		t.Fatalf("signed url = %q", got)
+	}
+	if getURLPayload["key"] != "2026/report.zip" || getURLPayload["library"] != "bbs-attach" ||
+		getURLPayload["via"] != "gateway" || getURLPayload["suffix"] != "t" || getURLPayload["sign_ttl"] != float64(600) {
+		t.Fatalf("get-url payload = %#v", getURLPayload)
+	}
+
+	// 缺省不传 suffix/sign_ttl。
+	_, err = disk.SignedURL(ctx, "2026/doc.pdf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if getURLPayload["suffix"] != nil || getURLPayload["sign_ttl"] != nil {
+		t.Fatalf("default payload = %#v", getURLPayload)
+	}
+}
+
+func TestMediaGatewaySignedURLFailsClosed(t *testing.T) {
+	var requestCount int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		writeMediaGatewayTestError(w, http.StatusForbidden, "sign forbidden")
+	}))
+	defer server.Close()
+
+	disk := NewMediaGatewayDisk(DiskConfig{
+		Backend:       "media_gateway",
+		PublicBaseURL: "https://nico.example.com/",
+		MediaGateway: MediaGatewayConfig{
+			APIHost: server.URL,
+			AppID:   "app-1",
+			Secret:  "s3cret",
+			Library: "bbs-attach",
+		},
+	}, 1<<20)
+
+	if _, err := disk.SignedURL(context.Background(), "a/b.zip"); err == nil {
+		t.Fatal("signing failure must fail closed")
+	} else if !strings.Contains(err.Error(), "sign forbidden") {
+		t.Fatalf("err = %v", err)
+	}
+	if requestCount != 1 {
+		t.Fatalf("requests = %d", requestCount)
+	}
+
+	// 空 url 同样失败。
+	server2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeMediaGatewayTestJSON(w, http.StatusOK, map[string]any{"url": ""})
+	}))
+	defer server2.Close()
+	disk2 := NewMediaGatewayDisk(DiskConfig{
+		Backend:       "media_gateway",
+		PublicBaseURL: "https://nico.example.com/",
+		MediaGateway: MediaGatewayConfig{
+			APIHost: server2.URL, AppID: "app-1", Secret: "s3cret", Library: "bbs-attach",
+		},
+	}, 1<<20)
+	if _, err := disk2.SignedURL(context.Background(), "a/b.zip"); err == nil {
+		t.Fatal("empty url must fail closed")
+	}
+}
