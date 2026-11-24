@@ -57,10 +57,10 @@ type UserInfo struct {
 }
 
 func (info UserInfo) StableOpenID() string {
-	if info.UnionID != "" {
-		return info.UnionID
+	if unionID := strings.TrimSpace(info.UnionID); unionID != "" {
+		return unionID
 	}
-	return info.OpenID
+	return strings.TrimSpace(info.OpenID)
 }
 
 type LoginResponse struct {
@@ -299,7 +299,7 @@ func callError(action string, statusCode int, code int, message string) error {
 	if message == "" {
 		message = "kdays_uc_error"
 	}
-	return fmt.Errorf("kdays uc %s failed: http_status=%d code=%d msg=%s", action, statusCode, code, message)
+	return &RemoteError{Action: action, HTTPStatus: statusCode, Code: code, Message: message}
 }
 
 func (client *Client) endpoint(action string) string {
@@ -355,4 +355,48 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// RemoteError preserves UC business codes without requiring callers to parse Error().
+type RemoteError struct {
+	Action     string
+	HTTPStatus int
+	Code       int
+	Message    string
+}
+
+func (e *RemoteError) Error() string {
+	return fmt.Sprintf("kdays uc %s failed: http_status=%d code=%d msg=%s", e.Action, e.HTTPStatus, e.Code, e.Message)
+}
+
+// Cross-authorize historically uses -4 for configuration errors too. Only the
+// source-credential failure permits clients to retry after renewing their UC token.
+func IsCredentialExpired(err error) bool {
+	var remote *RemoteError
+	if !errors.As(err, &remote) || remote.Code != -4 {
+		return false
+	}
+	switch remote.Action {
+	case "/oauth/me":
+		return true
+	case "/oauth/cross-authorize":
+		return remote.Message == "来源Token无效或已过期" || remote.Message == "来源登录凭证已失效，请重新登录"
+	default:
+		return false
+	}
+}
+
+// SignedIdentityKeys is called only after verifying the existing UC webhook
+// signature over [event, open_id, data, push_at]. Never use top-level union_id.
+func SignedIdentityKeys(openID string, data map[string]any) []string {
+	keys := []string{}
+	if identity, ok := data["uc_identity"].(map[string]any); ok && identity["open_id"] == openID {
+		if unionID, ok := identity["union_id"].(string); ok && strings.TrimSpace(unionID) != "" {
+			keys = append(keys, strings.TrimSpace(unionID))
+		}
+	}
+	if openID = strings.TrimSpace(openID); openID != "" {
+		keys = append(keys, openID)
+	}
+	return keys
 }

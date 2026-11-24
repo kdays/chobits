@@ -206,3 +206,49 @@ func jsonResponse(body string) *http.Response {
 		Body:       io.NopCloser(strings.NewReader(body)),
 	}
 }
+
+func TestCredentialErrorClassification(t *testing.T) {
+	for _, tc := range []struct {
+		action  string
+		code    int
+		message string
+		want    bool
+	}{
+		{"/oauth/me", -4, "未登录", true},
+		{"/oauth/cross-authorize", -4, "来源Token无效或已过期", true},
+		{"/oauth/cross-authorize", -4, "来源登录凭证已失效，请重新登录", true},
+		{"/oauth/cross-authorize", -4, "应用签名错误", false},
+		{"/oauth/cross-authorize", -4, "当前应用无权进行交叉授权", false},
+		{"/oauth/me", -10, "storage error", false},
+	} {
+		err := callError(tc.action, 200, tc.code, tc.message)
+		if got := IsCredentialExpired(err); got != tc.want {
+			t.Fatalf("%+v got=%v", tc, got)
+		}
+	}
+	if IsCredentialExpired(ErrUnavailable) {
+		t.Fatal("network errors are not expired sessions")
+	}
+	if got := (UserInfo{OpenID: "open", UnionID: "  "}).StableOpenID(); got != "open" {
+		t.Fatalf("identity=%q", got)
+	}
+}
+
+func TestSignedIdentityKeys(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data map[string]any
+		want string
+	}{
+		{"legacy", map[string]any{}, "open"},
+		{"signed alias", map[string]any{"uc_identity": map[string]any{"open_id": "open", "union_id": "union"}}, "union,open"},
+		{"mismatched identity", map[string]any{"uc_identity": map[string]any{"open_id": "other", "union_id": "victim"}}, "open"},
+		{"unsigned alias", map[string]any{"union_id": "victim"}, "open"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := strings.Join(SignedIdentityKeys("open", tc.data), ","); got != tc.want {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
