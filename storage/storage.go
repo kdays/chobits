@@ -29,12 +29,12 @@ type Config struct {
 }
 
 type DiskConfig struct {
-	Backend       string             `yaml:"backend"`
-	RootDir       string             `yaml:"root_dir"`
-	PublicBaseURL string             `yaml:"public_base_url"`
-	UpYun         UpYunConfig        `yaml:"upyun"`
-	Local         LocalOptions       `yaml:"local"`
-	MediaGateway  MediaGatewayConfig `yaml:"media_gateway"`
+	Backend       string              `yaml:"backend"`
+	RootDir       string              `yaml:"root_dir"`
+	PublicBaseURL string              `yaml:"public_base_url"`
+	Local         LocalOptions        `yaml:"local"`
+	LocalFallback LocalFallbackConfig `yaml:"local_fallback"`
+	MediaGateway  MediaGatewayConfig  `yaml:"media_gateway"`
 }
 
 type LocalOptions struct {
@@ -42,11 +42,9 @@ type LocalOptions struct {
 	FileMode      uint32 `yaml:"file_mode"`
 }
 
-type UpYunConfig struct {
-	Bucket   string `yaml:"bucket"`
-	Operator string `yaml:"operator"`
-	Password string `yaml:"password"`
-	UseHTTP  bool   `yaml:"use_http"`
+type LocalFallbackConfig struct {
+	PublicBaseURL string `yaml:"public_base_url"`
+	IndexFile     string `yaml:"index_file"`
 }
 
 type Storage interface {
@@ -133,8 +131,8 @@ func NewManager(cfg Config) *Manager {
 	disks := make(map[string]Disk, len(cfg.Disks))
 	for name, diskCfg := range cfg.Disks {
 		switch strings.ToLower(strings.TrimSpace(diskCfg.Backend)) {
-		case "upyun":
-			disks[name] = NewUpYunDisk(diskCfg, cfg.MaxUploadSize)
+		case "local-fallback":
+			disks[name] = NewLocalFallbackDisk(diskCfg, cfg.MaxUploadSize)
 		case "external":
 			disks[name] = NewExternalDisk(diskCfg)
 		case "media-gateway", "mediagateway":

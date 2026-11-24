@@ -18,7 +18,7 @@ code stays inside each service.
 - `apppolicy`: first-party API-key snapshot, HMAC sign check, and path ACL.
 - `cache`: multi-store cache manager with memory, Redis, and database drivers.
 - `redis`: compatibility Redis client opener; prefer `cache` for cache use cases.
-- `storage`: local/upyun/external/media-gateway multi-disk storage manager.
+- `storage`: local/local-fallback/external/media-gateway multi-disk storage manager.
 - `security`: HMAC request signing, nonce replay protection, CSRF, constant-time
   compare, and request body limit helpers.
 - `token`: optional default login/access token service backed by `cache`.
@@ -59,7 +59,22 @@ mount local public assets with `storage.MountPublic(mux, "/uploads/", manager)`
 instead of hardcoding URL prefixes to filesystem directories. The
 `media-gateway` backend talks to KDays media gateway (`POST /v1/objects/*`) with
 `Authorization: Bearer <app_id>:<secret>`; `URL(..., storage.WithSize("s"))`
-appends `!s` like UPYUN. `OpenPath` is unsupported for remote disks.
+appends `!s` as a CDN image variant. `OpenPath` is unsupported for remote disks.
+
+`local-fallback` stores new uploads locally and records them in an atomic JSON
+index. Indexed paths use the local URL; all other paths use the fallback CDN URL
+without a network request. It is intended for disposable test uploads. Clearing
+the local root and index and restarting the app restores all paths to the CDN.
+
+```yaml
+attachment:
+  backend: local-fallback
+  root_dir: ./storage/attachment
+  public_base_url: /uploads/attachment/
+  local_fallback:
+    index_file: ./data/local-fallback-attachment.json
+    public_base_url: https://cdn.example.com/
+```
 
 Configuration is YAML-first. `.env` is not a second config format; it is loaded
 as environment variables before YAML values are finalized. By default Chobits
@@ -72,21 +87,17 @@ prefix with `config.WithEnvPrefix("NEXT")`.
 
 Chobits keeps optional heavy integrations out of default application binaries.
 The default build supports MySQL, memory/database cache, the lightweight Redis
-client, local storage, media-gateway storage, and external URL storage.
+client, local and local-fallback storage, media-gateway storage, and external URL storage.
 
 Use build tags only when the app needs the optional backend:
 
 ```sh
 go test ./...
 go test -tags sqlite ./...
-go test -tags upyun ./...
-go test -tags "sqlite upyun" ./...
 ```
 
 - `sqlite`: enables SQLite openers, gorm SQLite support, and the migrate SQLite
   driver. Without it, SQLite entry points return an unsupported error.
-- `upyun`: enables real UPYUN object storage. Without it, UPYUN URL generation
-  still works, but read/write operations return `storage.ErrUnsupported`.
 
 Apps using Gin can usually add Gin's `nomsgpack` tag to production builds to
 avoid pulling in the msgpack codec:

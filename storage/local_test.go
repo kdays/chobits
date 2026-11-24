@@ -289,21 +289,3 @@ func TestExternalDiskBuildsURLAndRejectsWrites(t *testing.T) {
 		t.Fatalf("expected unsupported delete, got %v", err)
 	}
 }
-
-func TestUpYunDiskURLSupportsSizeOption(t *testing.T) {
-	manager := NewManager(Config{
-		DefaultDisk: DiskAttachment,
-		Disks: map[string]DiskConfig{
-			DiskAttachment: {
-				Backend:       "upyun",
-				PublicBaseURL: "https://img.example.test/covers",
-			},
-		},
-	})
-
-	got := manager.URL(DiskAttachment, "202605/cover.png", WithSize("y"))
-	want := "https://img.example.test/covers/202605/cover.png!y"
-	if got != want {
-		t.Fatalf("upyun URL = %q, want %q", got, want)
-	}
-}

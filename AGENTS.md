@@ -6,7 +6,6 @@ Chobits is a Go module. When editing the framework itself, run:
 
 - `go test ./...`
 - `go test -tags sqlite ./...` after changing SQLite, database, gormdb, or migration code.
-- `go test -tags upyun ./...` after changing storage or UPYUN code.
 
 Default builds must stay small. Do not put optional heavy dependencies in files
 compiled by default.
@@ -17,9 +16,6 @@ compiled by default.
   Without this tag, SQLite entry points return an unsupported error and
   `modernc.org/sqlite`, `gorm.io/driver/sqlite`, and the migrate SQLite driver
   should not enter default application binaries.
-- `upyun`: enables the real UPYUN storage backend. Without this tag, UPYUN disk
-  URL generation remains available, but read/write operations return
-  `storage.ErrUnsupported`.
 - Media gateway storage (`backend: media-gateway`) is compiled into the default
   binary. It only uses `net/http`; do not hide it behind a build tag.
 
