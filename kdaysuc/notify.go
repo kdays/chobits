@@ -91,6 +91,33 @@ type NotifyMessage struct {
 	Realtime  bool   `json:"realtime"`
 }
 
+// Per-message statuses reported by UC in NotifyPushBatchResult.Results.
+const (
+	NotifyPushStatusQueued     = "queued"
+	NotifyPushStatusSuppressed = "suppressed"
+	NotifyPushStatusRejected   = "rejected"
+)
+
+// NotifyPushBatchResult is UC's answer to a push batch. An OK envelope only
+// means the request was valid; whether each message was queued for delivery
+// is in Results. Older UC versions return only the counts.
+type NotifyPushBatchResult struct {
+	AcceptedCount int                       `json:"accepted_count"`
+	QueuedCount   int                       `json:"queued_count"`
+	PlatformCount int                       `json:"platform_count"`
+	QueueDepth    int                       `json:"queue_depth"`
+	Results       []NotifyPushMessageResult `json:"results"`
+}
+
+// NotifyPushMessageResult is the outcome of one message; Index is its
+// position in the request.
+type NotifyPushMessageResult struct {
+	Index  int    `json:"index"`
+	MsgSeq string `json:"msg_seq"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type NotifyUserPreferences struct {
 	ClientID string             `json:"client_id"`
 	OpenID   string             `json:"open_id"`
@@ -226,15 +253,51 @@ func (client *NotifyClient) DeleteUserDevice(ctx context.Context, openID string,
 }
 
 func (client *NotifyClient) PushBatch(ctx context.Context, messages []NotifyMessage) error {
+	_, err := client.PushBatchResult(ctx, messages)
+	return err
+}
+
+// PushBatchResult sends a push batch and returns UC's per-message outcome.
+// A nil error does not mean every message was queued; check Results.
+func (client *NotifyClient) PushBatchResult(ctx context.Context, messages []NotifyMessage) (*NotifyPushBatchResult, error) {
 	if !client.Enabled() {
-		return ErrNotifyUnavailable
+		return nil, ErrNotifyUnavailable
 	}
 	payload := map[string]any{
 		"client_id":     strings.TrimSpace(client.cfg.ClientID),
 		"master_secret": strings.TrimSpace(client.cfg.MasterSecret),
 		"messages":      messages,
 	}
-	return client.requestJSON(ctx, http.MethodPost, "/api/v1/notify/push/batch", payload, nil)
+	var result NotifyPushBatchResult
+	if err := client.requestJSON(ctx, http.MethodPost, "/api/v1/notify/push/batch", payload, &result); err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// Result returns UC's outcome for the message at request position index,
+// matching by index first and then by msgSeq. ok is false when UC did not
+// report the message.
+func (result *NotifyPushBatchResult) Result(index int, msgSeq string) (item NotifyPushMessageResult, ok bool) {
+	if result == nil {
+		return NotifyPushMessageResult{}, false
+	}
+	for _, item := range result.Results {
+		if item.Index == index && (item.MsgSeq == "" || msgSeq == "" || item.MsgSeq == msgSeq) {
+			item.Status = strings.TrimSpace(item.Status)
+			return item, true
+		}
+	}
+	if msgSeq == "" {
+		return NotifyPushMessageResult{}, false
+	}
+	for _, item := range result.Results {
+		if item.MsgSeq == msgSeq {
+			item.Status = strings.TrimSpace(item.Status)
+			return item, true
+		}
+	}
+	return NotifyPushMessageResult{}, false
 }
 
 func (client *NotifyClient) userPayload(openID string, extra map[string]any) (map[string]any, error) {
