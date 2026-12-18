@@ -13,36 +13,33 @@ import (
 )
 
 type BreakglassVerifierConfig struct {
-	Audience    string
-	Environment string
-	Issuer      string
-	PublicKeys  []string
-	MaxTTL      time.Duration
-	ClockSkew   time.Duration
+	Audience   string
+	Issuer     string
+	PublicKeys []string
+	MaxTTL     time.Duration
+	ClockSkew  time.Duration
 }
 
 type BreakglassVerifier struct {
-	audience    string
-	environment string
-	issuer      string
-	keys        map[string]ed25519.PublicKey
-	maxTTL      time.Duration
-	clockSkew   time.Duration
-	now         func() time.Time
+	audience  string
+	issuer    string
+	keys      map[string]ed25519.PublicKey
+	maxTTL    time.Duration
+	clockSkew time.Duration
+	now       func() time.Time
 }
 
 func NewBreakglassVerifier(config BreakglassVerifierConfig) (*BreakglassVerifier, error) {
 	verifier := &BreakglassVerifier{
-		audience:    strings.TrimSpace(config.Audience),
-		environment: strings.TrimSpace(config.Environment),
-		issuer:      strings.TrimSpace(config.Issuer),
-		keys:        make(map[string]ed25519.PublicKey),
-		maxTTL:      config.MaxTTL,
-		clockSkew:   config.ClockSkew,
-		now:         time.Now,
+		audience:  strings.TrimSpace(config.Audience),
+		issuer:    strings.TrimSpace(config.Issuer),
+		keys:      make(map[string]ed25519.PublicKey),
+		maxTTL:    config.MaxTTL,
+		clockSkew: config.ClockSkew,
+		now:       time.Now,
 	}
-	if verifier.audience == "" || verifier.environment == "" {
-		return nil, fmt.Errorf("%w: audience and environment required", ErrBreakglassMalformed)
+	if verifier.audience == "" {
+		return nil, fmt.Errorf("%w: audience required", ErrBreakglassMalformed)
 	}
 	if verifier.issuer == "" {
 		verifier.issuer = DefaultBreakglassIssuer
@@ -115,9 +112,6 @@ func (verifier *BreakglassVerifier) Verify(token string) (*BreakglassClaims, err
 	if claims.Audience != verifier.audience {
 		return nil, ErrBreakglassAudienceMismatch
 	}
-	if claims.Environment != verifier.environment {
-		return nil, ErrBreakglassEnvironmentMismatch
-	}
 	if err := validateBreakglassClaimsShape(claims); err != nil {
 		return nil, err
 	}
@@ -137,7 +131,7 @@ func (verifier *BreakglassVerifier) Verify(token string) (*BreakglassClaims, err
 }
 
 func validateBreakglassClaimsShape(claims BreakglassClaims) error {
-	if claims.Issuer == "" || claims.Audience == "" || claims.Environment == "" || claims.KeyID == "" {
+	if claims.Issuer == "" || claims.Audience == "" || claims.KeyID == "" {
 		return ErrBreakglassMalformed
 	}
 	if claims.IssuedAt <= 0 || claims.NotBefore <= 0 || claims.ExpiresAt <= 0 || claims.ID == "" {
@@ -149,22 +143,17 @@ func validateBreakglassClaimsShape(claims BreakglassClaims) error {
 	if claims.Subject == "" && claims.Email == "" {
 		return ErrBreakglassMissingIdentity
 	}
-	if claims.Reason == "" {
-		return ErrBreakglassMissingReason
-	}
 	for _, item := range []struct {
 		value string
 		max   int
 	}{
 		{claims.Issuer, 128},
 		{claims.Audience, 128},
-		{claims.Environment, 64},
 		{claims.Subject, 256},
 		{claims.Email, 256},
 		{claims.ID, 128},
 		{claims.KeyID, 128},
-		{claims.Reason, 256},
-		{claims.Operator, 128},
+		{claims.Remark, 256},
 	} {
 		if len(item.value) > item.max || hasControlText(item.value) {
 			return ErrBreakglassMalformed
