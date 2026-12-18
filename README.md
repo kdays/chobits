@@ -46,7 +46,9 @@ operators can skip that with `--skip-auto-migrate`. Pass `VersionText` (usually
 `buildinfo.Text`) to add a `version` command.
 
 `internalauth` provides the shared pieces for internal administrative login.
-`Flow` starts and finishes the UC authorization-code login and returns a random
+`UCClient` adapts the generic signed `kdaysuc` transport to the internal-admin
+profile contract without changing the legacy `kdaysuc.UserInfo` API. `Flow`
+starts and finishes the UC authorization-code login and returns a random
 state nonce; the application must store that nonce in a short-lived HttpOnly
 cookie and pass it back to `Finish`. Breakglass credentials are Ed25519-signed
 identity assertions minted offline by the UC CLI and verified by applications

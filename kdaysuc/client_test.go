@@ -20,16 +20,12 @@ func TestUserInfoUnmarshalJSONSupportsNewFields(t *testing.T) {
 		"display_name":"amuse-bot",
 		"email":"amuse@kdays.net",
 		"expires_in":3599,
-		"internal_subject":"subject-1",
 		"open_id":"MDE5MDgyNng2",
 		"push_key":"P82TDnk1BaZI0gNWElQ48d1kVxY",
 		"union_id":"MTE5MTg0NC5rZGF5cw",
 		"user_email":"amuse@kdays.net",
 		"user_password":"hashed-password",
-		"user_salt":"Tz7x4x",
-		"verified_level":20,
-		"auth_time":1699999900,
-		"amr":["passkey"]
+		"user_salt":"Tz7x4x"
 	}`)
 
 	var info UserInfo
@@ -51,9 +47,6 @@ func TestUserInfoUnmarshalJSONSupportsNewFields(t *testing.T) {
 	}
 	if info.ExpiresIn != 3599 {
 		t.Fatalf("ExpiresIn = %d, want 3599", info.ExpiresIn)
-	}
-	if info.InternalSubject != "subject-1" || info.StableSubject() != "subject-1" || info.VerifiedLevel != 20 || info.AuthTime != 1699999900 || len(info.AMR) != 1 || info.AMR[0] != "passkey" {
-		t.Fatalf("unexpected internal auth fields: %#v", info)
 	}
 }
 
@@ -158,43 +151,6 @@ func TestClientSessionAccessTokenAndUserInfo(t *testing.T) {
 	}
 	if userInfo.StableOpenID() != "unionid-1" || userInfo.Nick != "Display User" || userInfo.Avatar != "https://avatar.example.test/1.jpg" || userInfo.Password != "hashed-password" || userInfo.Salt != "salt" {
 		t.Fatalf("unexpected user info: %#v", userInfo)
-	}
-}
-
-func TestClientExchangeCodeBindsRedirectURI(t *testing.T) {
-	client := New(Config{
-		APIHost: "https://uc.example.test",
-		APIKey:  "app-key",
-		Secret:  "secret",
-		Timeout: time.Second,
-	})
-	client.httpClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Path != "/api/v1/oauth/token" {
-			t.Fatalf("path = %s, want token", req.URL.Path)
-		}
-		var body struct {
-			Code        string `json:"code"`
-			RedirectURI string `json:"redirect_uri"`
-			ExpireIn    int    `json:"expire_in"`
-		}
-		if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
-			t.Fatalf("decode body: %v", err)
-		}
-		if body.Code != "code-1" || body.RedirectURI != "https://app.example.test/internal-auth/callback" || body.ExpireIn != 300 {
-			t.Fatalf("body = %#v", body)
-		}
-		return jsonResponse(`{"code":0,"data":{"access_token":"bound-token"}}`), nil
-	})}
-
-	token, err := client.ExchangeCode(context.Background(), "code-1", "https://app.example.test/internal-auth/callback", 300)
-	if err != nil {
-		t.Fatalf("exchange code: %v", err)
-	}
-	if token != "bound-token" {
-		t.Fatalf("token = %q", token)
-	}
-	if _, err := client.ExchangeCode(context.Background(), "code-1", "", 300); err == nil {
-		t.Fatal("empty redirect uri accepted")
 	}
 }
 

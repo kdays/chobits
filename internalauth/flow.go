@@ -9,15 +9,13 @@ import (
 	"net/url"
 	"strings"
 	"time"
-
-	"github.com/kdays/chobits/kdaysuc"
 )
 
-// CodeExchanger is implemented by kdaysuc.Client. ExchangeCode must bind the
-// token exchange to the exact redirect URI used to issue the authorization code.
+// CodeExchanger is implemented by UCClient. ExchangeCode must bind the token
+// exchange to the exact redirect URI used to issue the authorization code.
 type CodeExchanger interface {
 	ExchangeCode(ctx context.Context, accessCode, redirectURI string, expireIn int) (string, error)
-	UserInfo(ctx context.Context, accessToken string) (kdaysuc.UserInfo, error)
+	UserInfo(ctx context.Context, accessToken string) (UCUserInfo, error)
 }
 
 type FlowConfig struct {

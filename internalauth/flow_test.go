@@ -6,8 +6,6 @@ import (
 	"net/url"
 	"testing"
 	"time"
-
-	"github.com/kdays/chobits/kdaysuc"
 )
 
 func TestFlowStartAndFinish(t *testing.T) {
@@ -35,7 +33,7 @@ func TestFlowStartAndFinish(t *testing.T) {
 
 	exchanger := &fakeCodeExchanger{
 		accessToken: "atk-1",
-		userInfo: kdaysuc.UserInfo{
+		userInfo: UCUserInfo{
 			OpenID:          "open-1",
 			UnionID:         "union-1",
 			InternalSubject: "subject-1",
@@ -75,7 +73,7 @@ func TestFlowRejectsNonceMismatchAndBadState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	exchanger := &fakeCodeExchanger{accessToken: "atk", userInfo: kdaysuc.UserInfo{OpenID: "open"}}
+	exchanger := &fakeCodeExchanger{accessToken: "atk", userInfo: UCUserInfo{OpenID: "open"}}
 	if _, err := flow.Finish(context.Background(), exchanger, "code", start.State, "wrong-nonce"); !errors.Is(err, ErrFlowStateNonceMismatch) {
 		t.Fatalf("nonce error = %v", err)
 	}
@@ -130,7 +128,7 @@ func TestFlowFinishRequiresStableSubject(t *testing.T) {
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}
-	exchanger := &fakeCodeExchanger{accessToken: "atk", userInfo: kdaysuc.UserInfo{}}
+	exchanger := &fakeCodeExchanger{accessToken: "atk", userInfo: UCUserInfo{}}
 	if _, err := flow.Finish(context.Background(), exchanger, "code", start.State, start.Nonce); !errors.Is(err, ErrFlowIdentityMissing) {
 		t.Fatalf("missing identity error = %v", err)
 	}
@@ -139,20 +137,23 @@ func TestFlowFinishRequiresStableSubject(t *testing.T) {
 func TestIdentityFromUserInfoFallbacks(t *testing.T) {
 	t.Parallel()
 
-	identity := IdentityFromUserInfo(kdaysuc.UserInfo{
+	identity := IdentityFromUserInfo(UCUserInfo{
 		OpenID:      "open-1",
 		UnionID:     "union-1",
-		UserNick:    "legacy-nick",
-		UserEmail:   "legacy@example.test",
-		Avatar:      "avatar-url",
 		DisplayName: "Display",
+		Email:       "ops@example.test",
+		AvatarURL:   "avatar-url",
 	})
-	if identity.Subject != "union-1" || identity.DisplayName != "Display" || identity.Email != "legacy@example.test" || identity.AvatarURL != "avatar-url" {
+	if identity.Subject != "union-1" || identity.DisplayName != "Display" || identity.Email != "ops@example.test" || identity.AvatarURL != "avatar-url" {
 		t.Fatalf("unexpected identity: %+v", identity)
 	}
-	identity = IdentityFromUserInfo(kdaysuc.UserInfo{OpenID: "open-only"})
+	identity = IdentityFromUserInfo(UCUserInfo{OpenID: "open-only"})
 	if identity.Subject != "open-only" {
 		t.Fatalf("subject = %q", identity.Subject)
+	}
+	identity = IdentityFromUserInfo(UCUserInfo{OpenID: "open-1", UnionID: "union-1", InternalSubject: "subject-1"})
+	if identity.Subject != "subject-1" {
+		t.Fatalf("internal subject = %q", identity.Subject)
 	}
 }
 
@@ -173,7 +174,7 @@ func newTestFlow(t *testing.T, now time.Time) *Flow {
 
 type fakeCodeExchanger struct {
 	accessToken   string
-	userInfo      kdaysuc.UserInfo
+	userInfo      UCUserInfo
 	exchangeErr   error
 	userInfoErr   error
 	code          string
@@ -194,10 +195,10 @@ func (fake *fakeCodeExchanger) ExchangeCode(_ context.Context, accessCode, redir
 	return fake.accessToken, nil
 }
 
-func (fake *fakeCodeExchanger) UserInfo(_ context.Context, accessToken string) (kdaysuc.UserInfo, error) {
+func (fake *fakeCodeExchanger) UserInfo(_ context.Context, accessToken string) (UCUserInfo, error) {
 	fake.userInfoToken = accessToken
 	if fake.userInfoErr != nil {
-		return kdaysuc.UserInfo{}, fake.userInfoErr
+		return UCUserInfo{}, fake.userInfoErr
 	}
 	return fake.userInfo, nil
 }

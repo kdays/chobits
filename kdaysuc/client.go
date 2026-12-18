@@ -39,25 +39,21 @@ type Config struct {
 }
 
 type UserInfo struct {
-	OpenID          string   `json:"open_id"`
-	UnionID         string   `json:"union_id"`
-	InternalSubject string   `json:"internal_subject"`
-	UserNick        string   `json:"user_nick"`
-	Nick            string   `json:"nick,omitempty"`
-	DisplayName     string   `json:"display_name,omitempty"`
-	UserEmail       string   `json:"user_email"`
-	Email           string   `json:"email,omitempty"`
-	AvatarURL       string   `json:"avatar_url"`
-	Avatar          string   `json:"avatar,omitempty"`
-	UserSalt        string   `json:"user_salt"`
-	Salt            string   `json:"salt,omitempty"`
-	UserPasswd      string   `json:"user_password"`
-	Password        string   `json:"password,omitempty"`
-	ExpiresIn       int      `json:"expires_in,omitempty"`
-	PushKey         string   `json:"push_key,omitempty"`
-	VerifiedLevel   int      `json:"verified_level,omitempty"`
-	AuthTime        int64    `json:"auth_time,omitempty"`
-	AMR             []string `json:"amr,omitempty"`
+	OpenID      string `json:"open_id"`
+	UnionID     string `json:"union_id"`
+	UserNick    string `json:"user_nick"`
+	Nick        string `json:"nick,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+	UserEmail   string `json:"user_email"`
+	Email       string `json:"email,omitempty"`
+	AvatarURL   string `json:"avatar_url"`
+	Avatar      string `json:"avatar,omitempty"`
+	UserSalt    string `json:"user_salt"`
+	Salt        string `json:"salt,omitempty"`
+	UserPasswd  string `json:"user_password"`
+	Password    string `json:"password,omitempty"`
+	ExpiresIn   int    `json:"expires_in,omitempty"`
+	PushKey     string `json:"push_key,omitempty"`
 }
 
 func (info UserInfo) StableOpenID() string {
@@ -65,15 +61,6 @@ func (info UserInfo) StableOpenID() string {
 		return unionID
 	}
 	return strings.TrimSpace(info.OpenID)
-}
-
-// StableSubject prefers the client-independent internal subject used by
-// internal admin login, then falls back to the legacy union/open identifiers.
-func (info UserInfo) StableSubject() string {
-	if subject := strings.TrimSpace(info.InternalSubject); subject != "" {
-		return subject
-	}
-	return info.StableOpenID()
 }
 
 type LoginResponse struct {
@@ -125,31 +112,6 @@ func (client *Client) SessionAccessToken(ctx context.Context, accessCode string,
 	if err := client.Call(ctx, http.MethodPost, "/oauth/token", map[string]any{
 		"code":      accessCode,
 		"expire_in": expireIn,
-	}, "", &payload); err != nil {
-		return "", err
-	}
-	if payload.AccessToken == "" {
-		return "", fmt.Errorf("kdays uc /oauth/token missing access_token")
-	}
-	return payload.AccessToken, nil
-}
-
-// ExchangeCode exchanges an authorization code and binds the exchange to the
-// exact redirect URI used when the code was issued. Internal admin login should
-// use this instead of SessionAccessToken, which is kept for legacy callers.
-func (client *Client) ExchangeCode(ctx context.Context, accessCode, redirectURI string, expireIn int) (string, error) {
-	redirectURI = strings.TrimSpace(redirectURI)
-	if redirectURI == "" {
-		return "", fmt.Errorf("kdays uc /oauth/token redirect_uri required")
-	}
-	if expireIn <= 0 {
-		expireIn = 3600
-	}
-	var payload LoginResponse
-	if err := client.Call(ctx, http.MethodPost, "/oauth/token", map[string]any{
-		"code":         accessCode,
-		"redirect_uri": redirectURI,
-		"expire_in":    expireIn,
 	}, "", &payload); err != nil {
 		return "", err
 	}
@@ -347,23 +309,19 @@ func (client *Client) endpoint(action string) string {
 
 func (info *UserInfo) UnmarshalJSON(data []byte) error {
 	type alias struct {
-		OpenID          string   `json:"open_id"`
-		UnionID         string   `json:"union_id"`
-		InternalSubject string   `json:"internal_subject"`
-		UserNick        string   `json:"user_nick"`
-		DisplayName     string   `json:"display_name"`
-		UserEmail       string   `json:"user_email"`
-		Email           string   `json:"email"`
-		AvatarURL       string   `json:"avatar_url"`
-		UserAvatar      string   `json:"user_avatar"`
-		UserPassword    string   `json:"user_password"`
-		UserPwd         string   `json:"user_pwd"`
-		UserSalt        string   `json:"user_salt"`
-		ExpiresIn       int      `json:"expires_in"`
-		PushKey         string   `json:"push_key"`
-		VerifiedLevel   int      `json:"verified_level"`
-		AuthTime        int64    `json:"auth_time"`
-		AMR             []string `json:"amr"`
+		OpenID       string `json:"open_id"`
+		UnionID      string `json:"union_id"`
+		UserNick     string `json:"user_nick"`
+		DisplayName  string `json:"display_name"`
+		UserEmail    string `json:"user_email"`
+		Email        string `json:"email"`
+		AvatarURL    string `json:"avatar_url"`
+		UserAvatar   string `json:"user_avatar"`
+		UserPassword string `json:"user_password"`
+		UserPwd      string `json:"user_pwd"`
+		UserSalt     string `json:"user_salt"`
+		ExpiresIn    int    `json:"expires_in"`
+		PushKey      string `json:"push_key"`
 	}
 
 	var raw alias
@@ -373,7 +331,6 @@ func (info *UserInfo) UnmarshalJSON(data []byte) error {
 
 	info.OpenID = raw.OpenID
 	info.UnionID = raw.UnionID
-	info.InternalSubject = raw.InternalSubject
 	info.UserNick = firstNonEmpty(raw.UserNick, raw.DisplayName)
 	info.Nick = info.UserNick
 	info.DisplayName = firstNonEmpty(raw.DisplayName, raw.UserNick)
@@ -387,9 +344,6 @@ func (info *UserInfo) UnmarshalJSON(data []byte) error {
 	info.Salt = raw.UserSalt
 	info.ExpiresIn = raw.ExpiresIn
 	info.PushKey = raw.PushKey
-	info.VerifiedLevel = raw.VerifiedLevel
-	info.AuthTime = raw.AuthTime
-	info.AMR = append([]string(nil), raw.AMR...)
 
 	return nil
 }

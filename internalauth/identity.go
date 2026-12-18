@@ -1,10 +1,6 @@
 package internalauth
 
-import (
-	"strings"
-
-	"github.com/kdays/chobits/kdaysuc"
-)
+import "strings"
 
 type Identity struct {
 	Subject         string
@@ -24,26 +20,17 @@ type FlowResult struct {
 	Identity Identity
 }
 
-func IdentityFromUserInfo(info kdaysuc.UserInfo) Identity {
+func IdentityFromUserInfo(info UCUserInfo) Identity {
 	return Identity{
 		Subject:         info.StableSubject(),
 		OpenID:          strings.TrimSpace(info.OpenID),
 		UnionID:         strings.TrimSpace(info.UnionID),
-		DisplayName:     firstNonEmptyString(info.DisplayName, info.Nick, info.UserNick),
-		Email:           firstNonEmptyString(info.Email, info.UserEmail),
-		AvatarURL:       firstNonEmptyString(info.AvatarURL, info.Avatar),
+		DisplayName:     strings.TrimSpace(info.DisplayName),
+		Email:           strings.TrimSpace(info.Email),
+		AvatarURL:       strings.TrimSpace(info.AvatarURL),
 		VerifiedLevel:   info.VerifiedLevel,
 		AuthTime:        info.AuthTime,
 		AuthMethods:     append([]string(nil), info.AMR...),
 		AccessExpiresIn: info.ExpiresIn,
 	}
-}
-
-func firstNonEmptyString(values ...string) string {
-	for _, value := range values {
-		if trimmed := strings.TrimSpace(value); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }
