@@ -61,7 +61,6 @@ func TestUCClientUserInfoUsesInternalProfileShape(t *testing.T) {
 			"avatar_url":"avatar-url",
 			"expires_in":299,
 			"verified_level":20,
-			"auth_time":1699999900,
 			"amr":["passkey"]
 		}`)
 	}))
@@ -72,7 +71,7 @@ func TestUCClientUserInfoUsesInternalProfileShape(t *testing.T) {
 	if err != nil {
 		t.Fatalf("user info: %v", err)
 	}
-	if info.StableSubject() != "subject-1" || info.VerifiedLevel != 20 || info.AuthTime != 1699999900 || len(info.AMR) != 1 {
+	if info.StableSubject() != "subject-1" || info.VerifiedLevel != 20 || len(info.AMR) != 1 {
 		t.Fatalf("unexpected user info: %+v", info)
 	}
 }

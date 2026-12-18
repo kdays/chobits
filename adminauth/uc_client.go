@@ -21,7 +21,6 @@ type UCUserInfo struct {
 	AvatarURL       string   `json:"avatar_url"`
 	ExpiresIn       int      `json:"expires_in"`
 	VerifiedLevel   int      `json:"verified_level"`
-	AuthTime        int64    `json:"auth_time"`
 	AMR             []string `json:"amr"`
 }
 
