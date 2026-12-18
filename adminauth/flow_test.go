@@ -41,7 +41,6 @@ func TestFlowStartAndFinish(t *testing.T) {
 			Email:           "ops@example.test",
 			AvatarURL:       "https://avatar.example.test/1.png",
 			VerifiedLevel:   20,
-			AuthTime:        1699999900,
 			AMR:             []string{"passkey"},
 			ExpiresIn:       299,
 		},
@@ -60,7 +59,7 @@ func TestFlowStartAndFinish(t *testing.T) {
 		t.Fatalf("return_to = %q", result.State.ReturnTo)
 	}
 	identity := result.Identity
-	if identity.Subject != "subject-1" || identity.OpenID != "open-1" || identity.UnionID != "union-1" || identity.DisplayName != "Ops User" || identity.Email != "ops@example.test" || identity.VerifiedLevel != 20 || identity.AuthTime != 1699999900 || len(identity.AuthMethods) != 1 || identity.AccessExpiresIn != 299 {
+	if identity.Subject != "subject-1" || identity.OpenID != "open-1" || identity.UnionID != "union-1" || identity.DisplayName != "Ops User" || identity.Email != "ops@example.test" || identity.VerifiedLevel != 20 || len(identity.AuthMethods) != 1 || identity.AccessExpiresIn != 299 {
 		t.Fatalf("unexpected identity: %+v", identity)
 	}
 }

@@ -10,7 +10,6 @@ type Identity struct {
 	Email           string
 	AvatarURL       string
 	VerifiedLevel   int
-	AuthTime        int64
 	AuthMethods     []string
 	AccessExpiresIn int
 }
@@ -29,7 +28,6 @@ func IdentityFromUserInfo(info UCUserInfo) Identity {
 		Email:           strings.TrimSpace(info.Email),
 		AvatarURL:       strings.TrimSpace(info.AvatarURL),
 		VerifiedLevel:   info.VerifiedLevel,
-		AuthTime:        info.AuthTime,
 		AuthMethods:     append([]string(nil), info.AMR...),
 		AccessExpiresIn: info.ExpiresIn,
 	}
