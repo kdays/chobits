@@ -108,7 +108,7 @@ func TestNotifyClientUpdateRegisterDeleteAndPushBatch(t *testing.T) {
 			if message["realtime"] != false {
 				t.Fatalf("realtime = %#v, want false", message["realtime"])
 			}
-			writeNotifyJSON(w, `null`)
+			writeNotifyJSON(w, `{"accepted_count":1,"queued_count":0,"platform_count":1,"results":[{"index":0,"msg_seq":"wenku_daily_1","status":"queued"}]}`)
 		default:
 			t.Fatalf("unexpected path: %s", r.URL.Path)
 		}
@@ -139,7 +139,7 @@ func TestNotifyClientUpdateRegisterDeleteAndPushBatch(t *testing.T) {
 	if err := client.DeleteUserDevice(context.Background(), "openid-1", "device-1"); err != nil {
 		t.Fatalf("delete device: %v", err)
 	}
-	if err := client.PushBatch(context.Background(), []NotifyMessage{{
+	result, err := client.PushBatchResult(context.Background(), []NotifyMessage{{
 		Channel:   "private",
 		OpenID:    "openid-1",
 		EventType: "app.wenku.update",
@@ -147,8 +147,12 @@ func TestNotifyClientUpdateRegisterDeleteAndPushBatch(t *testing.T) {
 		TS:        1700000000,
 		MsgSeq:    "wenku_daily_1",
 		Realtime:  false,
-	}}); err != nil {
+	}})
+	if err != nil {
 		t.Fatalf("push batch: %v", err)
+	}
+	if result.PlatformCount != 1 || !isQueued(result, 0, "wenku_daily_1") {
+		t.Fatalf("push batch result = %#v", result)
 	}
 
 	for _, key := range []string{
@@ -161,6 +165,60 @@ func TestNotifyClientUpdateRegisterDeleteAndPushBatch(t *testing.T) {
 		if !seen[key] {
 			t.Fatalf("missing request %s", key)
 		}
+	}
+}
+
+func isQueued(result *NotifyPushBatchResult, index int, msgSeq string) bool {
+	item, ok := result.Result(index, msgSeq)
+	return ok && item.Status == NotifyPushStatusQueued
+}
+
+func TestNotifyPushBatchResultLookup(t *testing.T) {
+	t.Parallel()
+
+	result := &NotifyPushBatchResult{Results: []NotifyPushMessageResult{
+		{Index: 0, MsgSeq: "a", Status: NotifyPushStatusQueued},
+		{Index: 1, MsgSeq: "b", Status: NotifyPushStatusSuppressed},
+		{Index: 5, MsgSeq: "c", Status: NotifyPushStatusRejected, Reason: "queue_full"},
+	}}
+	cases := []struct {
+		index  int
+		msgSeq string
+		want   string
+	}{
+		{0, "a", NotifyPushStatusQueued},
+		{1, "b", NotifyPushStatusSuppressed},
+		{2, "c", NotifyPushStatusRejected},
+		{3, "missing", ""},
+		{0, "b", NotifyPushStatusSuppressed},
+	}
+	for _, tc := range cases {
+		item, ok := result.Result(tc.index, tc.msgSeq)
+		if item.Status != tc.want || ok != (tc.want != "") {
+			t.Fatalf("Result(%d, %q) = %q/%v, want %q", tc.index, tc.msgSeq, item.Status, ok, tc.want)
+		}
+	}
+	if item, _ := result.Result(2, "c"); item.Reason != "queue_full" {
+		t.Fatalf("reason = %q, want queue_full", item.Reason)
+	}
+	if _, ok := (*NotifyPushBatchResult)(nil).Result(0, "a"); ok {
+		t.Fatal("nil result must report nothing")
+	}
+}
+
+func TestNotifyPushBatchBusinessErrorInHTTP200(t *testing.T) {
+	t.Parallel()
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":-10,"msg":"通知队列已满，请稍后再试"}`))
+	}))
+	defer server.Close()
+
+	client := NewNotifyClient(NotifyConfig{Host: server.URL, ClientID: "kd.bbs", MasterSecret: "secret", Timeout: time.Second})
+	result, err := client.PushBatchResult(context.Background(), []NotifyMessage{{Channel: "private", OpenID: "o", EventType: "app.wenku.update"}})
+	if err == nil || result != nil {
+		t.Fatalf("business error in HTTP 200 must fail, got result=%#v err=%v", result, err)
 	}
 }
 
