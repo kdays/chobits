@@ -15,6 +15,7 @@ code stays inside each service.
 - `database`: MySQL and SQLite openers for `database/sql`.
 - `gormdb`: GORM openers on top of Chobits database config.
 - `kdaysuc`: KDays internal user-center client, including resource-policy snapshots.
+- `adminauth`: shared internal UC login flow and offline-signed breakglass credentials.
 - `apppolicy`: first-party API-key snapshot, HMAC sign check, and path ACL.
 - `cache`: multi-store cache manager with memory, Redis, and database drivers.
 - `redis`: compatibility Redis client opener; prefer `cache` for cache use cases.
@@ -43,6 +44,18 @@ debug/admin commands through `cli.Options.Commands` or `cli.Options.Configure`.
 Set `cli.Options.AutoMigrate` to run `migrate up` before the HTTP server starts;
 operators can skip that with `--skip-auto-migrate`. Pass `VersionText` (usually
 `buildinfo.Text`) to add a `version` command.
+
+`adminauth` provides the shared pieces for internal administrative login.
+`UCClient` adapts the generic signed `kdaysuc` transport to the internal-admin
+profile contract without changing the legacy `kdaysuc.UserInfo` API. `Flow`
+starts and finishes the UC authorization-code login and returns a random
+state nonce; the application must store that nonce in a short-lived HttpOnly
+cookie and pass it back to `Finish`. Breakglass credentials are Ed25519-signed
+identity assertions minted offline by the UC CLI and verified by applications
+with only the public key. Neither mechanism grants permissions: applications
+must still resolve the identity and enforce their local ACLs. Applications
+should also audit breakglass use and, when their session store is available,
+record the credential `jti` as a best-effort replay marker.
 
 The cache package supports named stores with `memory`, `redis`, and `database`
 drivers, one-time reads through `Take`, plus atomic counters through
