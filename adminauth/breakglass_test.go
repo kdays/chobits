@@ -47,13 +47,11 @@ func TestBreakglassMintAndVerify(t *testing.T) {
 	issuer.now = func() time.Time { return time.Unix(1700000000, 0) }
 
 	credential, err := issuer.Mint(BreakglassMintInput{
-		Audience:    "bbs.admin",
-		Environment: "prod",
-		Subject:     "internal-subject-1",
-		Email:       "ops@example.test",
-		Reason:      "INC-123",
-		Operator:    "ops",
-		TTL:         10 * time.Minute,
+		Audience: "bbs.admin",
+		Subject:  "internal-subject-1",
+		Email:    "ops@example.test",
+		Remark:   "INC-123",
+		TTL:      10 * time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("mint: %v", err)
@@ -69,7 +67,7 @@ func TestBreakglassMintAndVerify(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
-	if claims.Subject != "internal-subject-1" || claims.Email != "ops@example.test" || claims.Reason != "INC-123" || claims.Operator != "ops" {
+	if claims.Subject != "internal-subject-1" || claims.Email != "ops@example.test" || claims.Remark != "INC-123" {
 		t.Fatalf("unexpected verified claims: %+v", claims)
 	}
 	if claims.IssuedAt != 1700000000 || claims.ExpiresAt != 1700000600 {
@@ -89,25 +87,23 @@ func TestBreakglassVerifyRejectsMismatch(t *testing.T) {
 		t.Fatalf("issuer: %v", err)
 	}
 	issuer.now = func() time.Time { return time.Unix(1700000000, 0) }
-	credential, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "subject", Reason: "test", TTL: time.Minute})
+	credential, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Subject: "subject", TTL: time.Minute})
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
 
 	for _, tc := range []struct {
-		name        string
-		audience    string
-		environment string
-		issuer      string
-		want        error
+		name     string
+		audience string
+		issuer   string
+		want     error
 	}{
-		{"audience", "media.admin", "prod", "", ErrBreakglassAudienceMismatch},
-		{"environment", "bbs.admin", "staging", "", ErrBreakglassEnvironmentMismatch},
-		{"issuer", "bbs.admin", "prod", "other-issuer", ErrBreakglassIssuerMismatch},
+		{"audience", "media.admin", "", ErrBreakglassAudienceMismatch},
+		{"issuer", "bbs.admin", "other-issuer", ErrBreakglassIssuerMismatch},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			verifier, err := NewBreakglassVerifier(BreakglassVerifierConfig{
-				Audience: tc.audience, Environment: tc.environment, Issuer: tc.issuer, PublicKeys: []string{publicText},
+				Audience: tc.audience, Issuer: tc.issuer, PublicKeys: []string{publicText},
 			})
 			if err != nil {
 				t.Fatalf("verifier: %v", err)
@@ -129,7 +125,7 @@ func TestBreakglassVerifyRejectsTamperedUnknownExpiredAndLongLived(t *testing.T)
 		t.Fatalf("issuer: %v", err)
 	}
 	issuer.now = func() time.Time { return time.Unix(1700000000, 0) }
-	credential, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "subject", Reason: "test", TTL: time.Minute})
+	credential, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Subject: "subject", TTL: time.Minute})
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -143,7 +139,7 @@ func TestBreakglassVerifyRejectsTamperedUnknownExpiredAndLongLived(t *testing.T)
 	if err != nil {
 		t.Fatalf("other keypair: %v", err)
 	}
-	otherVerifier, err := NewBreakglassVerifier(BreakglassVerifierConfig{Audience: "bbs.admin", Environment: "prod", PublicKeys: []string{otherPublic}})
+	otherVerifier, err := NewBreakglassVerifier(BreakglassVerifierConfig{Audience: "bbs.admin", PublicKeys: []string{otherPublic}})
 	if err != nil {
 		t.Fatalf("other verifier: %v", err)
 	}
@@ -157,7 +153,7 @@ func TestBreakglassVerifyRejectsTamperedUnknownExpiredAndLongLived(t *testing.T)
 	}
 
 	verifier.now = func() time.Time { return time.Unix(1700000000, 0) }
-	longLived, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "subject", Reason: "test", TTL: 90 * time.Minute})
+	longLived, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Subject: "subject", TTL: 90 * time.Minute})
 	if err != nil {
 		t.Fatalf("mint long lived: %v", err)
 	}
@@ -177,16 +173,13 @@ func TestBreakglassMintValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("issuer: %v", err)
 	}
-	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", TTL: time.Minute}); !errors.Is(err, ErrBreakglassMissingIdentity) {
+	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", TTL: time.Minute}); !errors.Is(err, ErrBreakglassMissingIdentity) {
 		t.Fatalf("missing identity error = %v", err)
 	}
-	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "subject", TTL: time.Minute}); !errors.Is(err, ErrBreakglassMissingReason) {
-		t.Fatalf("missing reason error = %v", err)
-	}
-	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "subject", Reason: "test", TTL: 2 * time.Hour}); !errors.Is(err, ErrBreakglassTTL) {
+	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Subject: "subject", TTL: 2 * time.Hour}); !errors.Is(err, ErrBreakglassTTL) {
 		t.Fatalf("ttl error = %v", err)
 	}
-	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Environment: "prod", Subject: "sub\nject", Reason: "test", TTL: time.Minute}); err == nil {
+	if _, err := issuer.Mint(BreakglassMintInput{Audience: "bbs.admin", Subject: "sub\nject", TTL: time.Minute}); err == nil {
 		t.Fatal("control text accepted")
 	}
 }
@@ -211,7 +204,7 @@ func newBreakglassFixture(t *testing.T, now time.Time) (publicText, privateText 
 		t.Fatalf("keypair: %v", err)
 	}
 	verifier, err = NewBreakglassVerifier(BreakglassVerifierConfig{
-		Audience: "bbs.admin", Environment: "prod", PublicKeys: []string{publicText},
+		Audience: "bbs.admin", PublicKeys: []string{publicText},
 	})
 	if err != nil {
 		t.Fatalf("verifier: %v", err)

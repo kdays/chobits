@@ -27,35 +27,31 @@ const (
 )
 
 var (
-	ErrBreakglassMalformed           = errors.New("breakglass credential malformed")
-	ErrBreakglassSignature           = errors.New("breakglass credential signature invalid")
-	ErrBreakglassUnknownKey          = errors.New("breakglass credential key unknown")
-	ErrBreakglassExpired             = errors.New("breakglass credential expired")
-	ErrBreakglassNotYetValid         = errors.New("breakglass credential not yet valid")
-	ErrBreakglassAudienceMismatch    = errors.New("breakglass credential audience mismatch")
-	ErrBreakglassEnvironmentMismatch = errors.New("breakglass credential environment mismatch")
-	ErrBreakglassIssuerMismatch      = errors.New("breakglass credential issuer mismatch")
-	ErrBreakglassMissingIdentity     = errors.New("breakglass credential missing subject or email")
-	ErrBreakglassMissingReason       = errors.New("breakglass credential missing reason")
-	ErrBreakglassTTL                 = errors.New("breakglass credential ttl invalid")
+	ErrBreakglassMalformed        = errors.New("breakglass credential malformed")
+	ErrBreakglassSignature        = errors.New("breakglass credential signature invalid")
+	ErrBreakglassUnknownKey       = errors.New("breakglass credential key unknown")
+	ErrBreakglassExpired          = errors.New("breakglass credential expired")
+	ErrBreakglassNotYetValid      = errors.New("breakglass credential not yet valid")
+	ErrBreakglassAudienceMismatch = errors.New("breakglass credential audience mismatch")
+	ErrBreakglassIssuerMismatch   = errors.New("breakglass credential issuer mismatch")
+	ErrBreakglassMissingIdentity  = errors.New("breakglass credential missing subject or email")
+	ErrBreakglassTTL              = errors.New("breakglass credential ttl invalid")
 )
 
 // BreakglassClaims is the complete signed payload. It intentionally carries an
 // identity assertion, never application permissions. Applications must resolve
 // the identity and enforce their normal local authorization after verification.
 type BreakglassClaims struct {
-	Issuer      string `json:"iss"`
-	Audience    string `json:"aud"`
-	Environment string `json:"env"`
-	Subject     string `json:"sub,omitempty"`
-	Email       string `json:"email,omitempty"`
-	IssuedAt    int64  `json:"iat"`
-	NotBefore   int64  `json:"nbf"`
-	ExpiresAt   int64  `json:"exp"`
-	ID          string `json:"jti"`
-	KeyID       string `json:"kid"`
-	Reason      string `json:"reason,omitempty"`
-	Operator    string `json:"operator,omitempty"`
+	Issuer    string `json:"iss"`
+	Audience  string `json:"aud"`
+	Subject   string `json:"sub,omitempty"`
+	Email     string `json:"email,omitempty"`
+	IssuedAt  int64  `json:"iat"`
+	NotBefore int64  `json:"nbf"`
+	ExpiresAt int64  `json:"exp"`
+	ID        string `json:"jti"`
+	KeyID     string `json:"kid"`
+	Remark    string `json:"remark,omitempty"`
 }
 
 type BreakglassCredential struct {
@@ -78,13 +74,11 @@ type BreakglassIssuer struct {
 }
 
 type BreakglassMintInput struct {
-	Audience    string
-	Environment string
-	Subject     string
-	Email       string
-	Reason      string
-	Operator    string
-	TTL         time.Duration
+	Audience string
+	Subject  string
+	Email    string
+	Remark   string
+	TTL      time.Duration
 }
 
 func NewBreakglassIssuer(config BreakglassIssuerConfig) (*BreakglassIssuer, error) {
@@ -134,17 +128,15 @@ func (issuer *BreakglassIssuer) Mint(input BreakglassMintInput) (*BreakglassCred
 	}
 
 	claims := BreakglassClaims{
-		Issuer:      issuer.issuer,
-		Audience:    strings.TrimSpace(input.Audience),
-		Environment: strings.TrimSpace(input.Environment),
-		Subject:     strings.TrimSpace(input.Subject),
-		Email:       strings.TrimSpace(input.Email),
-		IssuedAt:    now,
-		NotBefore:   now,
-		ExpiresAt:   now + int64(durationSecondsCeil(ttl)),
-		KeyID:       issuer.keyID,
-		Reason:      strings.TrimSpace(input.Reason),
-		Operator:    strings.TrimSpace(input.Operator),
+		Issuer:    issuer.issuer,
+		Audience:  strings.TrimSpace(input.Audience),
+		Subject:   strings.TrimSpace(input.Subject),
+		Email:     strings.TrimSpace(input.Email),
+		IssuedAt:  now,
+		NotBefore: now,
+		ExpiresAt: now + int64(durationSecondsCeil(ttl)),
+		KeyID:     issuer.keyID,
+		Remark:    strings.TrimSpace(input.Remark),
 	}
 	id, err := randomBreakglassID()
 	if err != nil {
