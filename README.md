@@ -15,7 +15,7 @@ code stays inside each service.
 - `database`: MySQL and SQLite openers for `database/sql`.
 - `gormdb`: GORM openers on top of Chobits database config.
 - `kdaysuc`: KDays internal user-center client, including resource-policy snapshots.
-- `internalauth`: shared internal UC login flow and offline-signed breakglass credentials.
+- `adminauth`: shared internal UC login flow and offline-signed breakglass credentials.
 - `apppolicy`: first-party API-key snapshot, HMAC sign check, and path ACL.
 - `cache`: multi-store cache manager with memory, Redis, and database drivers.
 - `redis`: compatibility Redis client opener; prefer `cache` for cache use cases.
@@ -45,7 +45,7 @@ Set `cli.Options.AutoMigrate` to run `migrate up` before the HTTP server starts;
 operators can skip that with `--skip-auto-migrate`. Pass `VersionText` (usually
 `buildinfo.Text`) to add a `version` command.
 
-`internalauth` provides the shared pieces for internal administrative login.
+`adminauth` provides the shared pieces for internal administrative login.
 `UCClient` adapts the generic signed `kdaysuc` transport to the internal-admin
 profile contract without changing the legacy `kdaysuc.UserInfo` API. `Flow`
 starts and finishes the UC authorization-code login and returns a random

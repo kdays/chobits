@@ -1,4 +1,4 @@
-package internalauth
+package adminauth
 
 import (
 	"context"
